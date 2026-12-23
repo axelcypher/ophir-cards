@@ -23,6 +23,7 @@ ebay_sync.py                      every 600 s, followed listings and connected a
 
 - `docker-entrypoint.sh` first runs `python -c "import app"`, so the migrations finish before gunicorn serves anything. Importing the `ophir_cards` package anywhere (web workers, `catalog_sync.py`, `post_watch.py`, `ebay_sync.py`) migrates and seeds the database (`schema.init_database`). `price_sync.py` imports nothing from the package.
 - The job scripts open their own SQLite connections and take a file lock next to the database (`price-sync.lock`, `post-watch.lock`, `ebay-sync.lock`), so runs never overlap. Several of them can also be started from the web: `POST /api/prices/sync`, `POST /api/admin/providers/<id>/run`, the "Jetzt pruefen" and eBay sync buttons.
+- Migrations, job scripts and the loops around them write one log line per message, starting with its level (`INFO`, `WARN`, `ERROR`), so a log system can sort them.
 - Every connection uses `busy_timeout` 10 s; web requests and jobs share the one writer of the WAL database.
 
 ## Package layout

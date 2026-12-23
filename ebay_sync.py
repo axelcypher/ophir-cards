@@ -32,7 +32,7 @@ def main() -> int:
         finally:
             connection.close()
     if summary.get("tracked") or summary.get("accounts") or summary.get("errors"):
-        print("eBay-Abgleich:", json.dumps(summary, ensure_ascii=False), flush=True)
+        print("WARN" if summary.get("errors") else "INFO", "eBay-Abgleich:", json.dumps(summary, ensure_ascii=False), flush=True)
     return 0
 
 

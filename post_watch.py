@@ -34,7 +34,7 @@ def main() -> int:
             connection.close()
     # Quiet unless something happened: this runs 1440 times a day.
     if summary.get("new") or summary.get("error") or summary.get("retired"):
-        print("Post-Watcher:", json.dumps(summary, ensure_ascii=False), flush=True)
+        print("WARN" if summary.get("error") else "INFO", "Post-Watcher:", json.dumps(summary, ensure_ascii=False), flush=True)
     return 0
 
 
