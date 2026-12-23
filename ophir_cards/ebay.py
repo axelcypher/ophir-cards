@@ -30,6 +30,7 @@ import os
 import re
 import secrets
 import statistics
+import time
 import xml.etree.ElementTree as ET
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
@@ -56,6 +57,13 @@ APP_TOKEN_KEY = "ebay_app_token"
 DELETION_TOKEN_KEY = "ebay_deletion_token"
 # eBay's notification keys by id; they do not change, so they are fetched once per process.
 PUBLIC_KEYS = {}
+# A key id is a UUID; it goes into the URL of eBay's public-key endpoint, so nothing else may.
+KEY_ID = re.compile(r"[A-Za-z0-9_-]{1,100}")
+# When this process last asked eBay for a key. Anyone can post notices with made-up key ids, and
+# each would otherwise cost a request to eBay. eBay itself uses very few keys, so a handful of
+# lookups a minute is plenty; a notice turned away because of this is sent again by eBay.
+KEY_LOOKUPS = []
+KEY_LOOKUPS_PER_MINUTE = 10
 PRESET_SETTING = "ebayPreset"
 CONFIG_DEFAULTS = {"client_id": "", "client_secret": "", "ru_name": "", "environment": "production", "marketplace": "EBAY_DE"}
 ENVIRONMENTS = {
@@ -489,9 +497,10 @@ def admin_save_ebay():
 # eBay only hands out production keys to applications that listen for "this eBay account was
 # deleted": the developer portal registers an endpoint URL and a verification token, checks the
 # endpoint once with a challenge, and from then on posts every deleted account on all of eBay --
-# thousands a day. Only those naming an account Ophir Cards knows (a connected seller, a buyer in
-# the sales) are verified against eBay's signature and acted on; everything else is just
-# acknowledged.
+# thousands a day. Each is verified against eBay's signature before the username is looked at:
+# answering an unknown name differently from a known one would let anyone probe which eBay
+# accounts Ophir Cards knows. Only those naming an account Ophir Cards knows (a connected seller,
+# a buyer in the sales) are acted on; the rest are just acknowledged.
 
 def deletion_token(connection):
     """The verification token entered in the developer portal: EBAY_VERIFICATION_TOKEN (or
@@ -516,7 +525,14 @@ def deletion_endpoint():
 
 
 def public_key(connection, kid):
+    if not isinstance(kid, str) or not KEY_ID.fullmatch(kid):
+        raise EbayError("Die Benachrichtigung nennt keine gültige Schlüssel-ID.")
     if kid not in PUBLIC_KEYS:
+        now = time.monotonic()
+        KEY_LOOKUPS[:] = [at for at in KEY_LOOKUPS if now - at < 60]
+        if len(KEY_LOOKUPS) >= KEY_LOOKUPS_PER_MINUTE:
+            raise EbayError("Zu viele unbekannte Schlüssel-IDs in kurzer Zeit.")
+        KEY_LOOKUPS.append(now)
         config = require_config(connection)
         response, payload = rest_get(connection, f'{hosts(config)["api"]}/commerce/notification/v1/public_key/{kid}', app_token(connection), config)
         if response.status_code != 200 or not payload.get("key"):
@@ -533,7 +549,7 @@ def signed_by_ebay(connection, body, header):
     from cryptography.hazmat.primitives.asymmetric import ec
     try:
         signature = json.loads(base64.b64decode(header or ""))
-        key = serialization.load_pem_public_key(public_key(connection, str(signature["kid"])).encode())
+        key = serialization.load_pem_public_key(public_key(connection, signature["kid"]).encode())
         key.verify(base64.b64decode(signature["signature"]), body, ec.ECDSA(hashes.SHA1()))
         return True
     except (InvalidSignature, ValueError, KeyError, TypeError, EbayError) as error:
@@ -551,6 +567,8 @@ def ebay_account_deletion():
             return jsonify({"error": "challenge_code fehlt"}), 400
         digest = hashlib.sha256((challenge + deletion_token(connection) + deletion_endpoint()).encode()).hexdigest()
         return jsonify({"challengeResponse": digest})
+    if not signed_by_ebay(connection, request.get_data(), request.headers.get("X-EBAY-SIGNATURE")):
+        return "", 412
     data = ((request.get_json(silent=True) or {}).get("notification") or {}).get("data") or {}
     username = str(data.get("username") or "")
     known = username and (
@@ -558,8 +576,6 @@ def ebay_account_deletion():
         or connection.execute("SELECT 1 FROM ebay_sales WHERE buyer=? LIMIT 1", (username,)).fetchone())
     if not known:
         return "", 204
-    if not signed_by_ebay(connection, request.get_data(), request.headers.get("X-EBAY-SIGNATURE")):
-        return "", 412
     connection.execute("DELETE FROM ebay_accounts WHERE username=?", (username,))
     connection.execute("UPDATE deals SET partner='' WHERE partner=? AND id IN (SELECT deal_id FROM ebay_sales WHERE buyer=?)", (username, username))
     connection.execute("UPDATE ebay_sales SET buyer='' WHERE buyer=?", (username,))

@@ -6,6 +6,42 @@ from conftest import EMBER8, ophir_cards, query
 WRITE = json.dumps({"variant_id": EMBER8, "delta": 1})
 
 
+def sign_in(client, username="demo", password="wrong", ip="203.0.113.7"):
+    return client.post("/login", data={"username": username, "password": password}, environ_base={"REMOTE_ADDR": ip})
+
+
+def test_password_guessing_is_throttled_per_username(anonymous):
+    """Regression: POST /login took any number of guesses, and a fresh database starts with
+    admin/admin. Guesses spread over many addresses still count for the one account."""
+    limit = ophir_cards.auth.LOGIN_FAILURES_PER_USERNAME
+    for attempt in range(limit):
+        assert sign_in(anonymous, "demo" if attempt % 2 else "DEMO", ip=f"203.0.113.{attempt}").status_code == 401
+    throttled = sign_in(anonymous, password="demo-pass", ip="198.51.100.1")
+    assert throttled.status_code == 429 and 0 < int(throttled.headers["Retry-After"]) <= 15 * 60
+    assert "Zu viele fehlgeschlagene Anmeldeversuche" in throttled.get_data(as_text=True)
+    assert anonymous.get("/api/bootstrap").status_code == 401, "not even the right password is looked at"
+    assert query("SELECT COUNT(*) n FROM login_failures")[0]["n"] == limit, "a turned-away attempt does not prolong the wait"
+
+    assert sign_in(anonymous, "admin", "admin", ip="198.51.100.1").status_code == 302, "other accounts sign in as usual"
+    query("UPDATE login_failures SET failed_at='2026-01-01T00:00:00+00:00'")
+    assert sign_in(ophir_cards.app.test_client(), password="demo-pass").status_code == 302, "the failures expire"
+
+
+def test_password_guessing_is_throttled_per_address(anonymous):
+    for attempt in range(ophir_cards.auth.LOGIN_FAILURES_PER_IP):
+        assert sign_in(anonymous, f"user-{attempt}").status_code == 401
+    assert sign_in(anonymous, password="demo-pass").status_code == 429
+    assert sign_in(anonymous, password="demo-pass", ip="198.51.100.1").status_code == 302, "other addresses sign in as usual"
+
+
+def test_a_successful_sign_in_forgets_only_its_own_failures(anonymous):
+    for _ in range(3):
+        sign_in(anonymous, ip="203.0.113.9")
+    sign_in(anonymous, ip="198.51.100.1")
+    assert sign_in(anonymous, password="demo-pass", ip="198.51.100.1").status_code == 302
+    assert [row["ip"] for row in query("SELECT ip FROM login_failures")] == ["203.0.113.9"] * 3, "a guesser elsewhere keeps counting"
+
+
 def test_session_cookie_is_samesite_lax(anonymous):
     response = anonymous.post("/login", data={"username": "demo", "password": "demo-pass"})
     cookie = response.headers["Set-Cookie"]
@@ -166,13 +202,32 @@ def test_sso_userinfo_wins_over_the_id_token_and_no_claims_at_all_fail(anonymous
 
     query("UPDATE users SET email='demo@example.com' WHERE username='demo'")
     token = {"access_token": "at", "id_token": id_token({"sub": "from-id-token", "aud": "ophir-cards", "exp": time.time() + 300})}
-    response, _ = sso_callback(anonymous, monkeypatch, token, {"sub": "from-userinfo", "email": "demo@example.com"})
+    response, _ = sso_callback(anonymous, monkeypatch, token, {"sub": "from-userinfo", "email": "demo@example.com", "email_verified": True})
     assert response.headers["Location"].endswith("/")
     assert query("SELECT oauth_subject s FROM users WHERE username='demo'")[0]["s"] == "from-userinfo"
 
     fresh = ophir_cards.app.test_client()
     refused, _ = sso_callback(fresh, monkeypatch, {"access_token": "at"}, ophir_cards.auth.OAuthConfigError("403"))
     assert refused.headers["Location"].endswith("/login?error=provider_error")
+
+
+def test_sso_only_counts_an_email_the_provider_says_it_verified():
+    """Google sends email_verified true (its older endpoints the string "true"); Authentik from
+    2025.10 on sends false unless a scope mapping vouches for the address."""
+    verified = ophir_cards.auth.email_is_verified
+    assert verified({"email_verified": True}) and verified({"email_verified": "true"}) and verified({"email_verified": "True"})
+    for claims in ({}, {"email_verified": None}, {"email_verified": False}, {"email_verified": "false"}, {"email_verified": 1}, {"email_verified": "yes"}):
+        assert not verified(claims), claims
+
+
+def test_sso_without_email_verified_does_not_take_over_an_account(anonymous, monkeypatch):
+    """Regression: a provider that sends no email_verified claim at all counted as having verified
+    the address, so anyone who could set that address at the provider got the matching account."""
+    query("UPDATE users SET email='admin@example.com' WHERE username='admin'")
+    response, _ = sso_callback(anonymous, monkeypatch, {"access_token": "at"}, {"sub": "attacker", "email": "admin@example.com"})
+    assert response.headers["Location"].endswith("/login?error=no_account")
+    assert query("SELECT oauth_subject s FROM users WHERE username='admin'")[0]["s"] == ""
+    assert anonymous.get("/api/bootstrap").status_code == 401
 
 
 def test_an_id_token_for_someone_else_or_out_of_date_is_not_used():
