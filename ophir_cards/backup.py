@@ -235,11 +235,21 @@ def backup_sheets(payload):
     return list(payload.get("trade_sheets") or []) + legacy
 
 
+def claim_first(rows, claimed):
+    """The counterpart of a backup's deck or sheet among those of the same name. Names are not
+    unique (every new deck starts as "Neues Deck"), so each row stands for one item of the backup
+    only: the second "Neues Deck" of a backup goes with the second one here, or is created."""
+    row = next((row for row in rows if row["id"] not in claimed), None)
+    if row:
+        claimed.add(row["id"])
+    return row
+
+
 def restore_backup_decks(decks, strategy, changes):
     """A deck from the backup is created when none of that name exists for the game. An existing
     one is left alone unless the import runs with "replace" -- two decks of the same name are
     never merged card by card."""
-    uid, stamp, summary = user_id(), now_iso(), {"decks_restored": 0, "decks_skipped": 0}
+    uid, stamp, claimed, summary = user_id(), now_iso(), set(), {"decks_restored": 0, "decks_skipped": 0}
     games = {row["name"]: row["id"] for row in db().execute("SELECT id,name FROM games")}
     for deck in decks:
         game_id, name = games.get(deck.get("game")), str(deck.get("name") or "").strip()[:100]
@@ -254,7 +264,7 @@ def restore_backup_decks(decks, strategy, changes):
             if row["status"] == "matched" and row["quantity"] > 0:
                 key = (row["match"]["variant_id"], entry.get("zone") if entry.get("zone") in zones else "main")
                 cards[key] = cards.get(key, 0) + row["quantity"]
-        existing = db().execute("SELECT id,cover_variant_id FROM decks WHERE user_id=? AND game_id=? AND name=?", (uid, game_id, name)).fetchone()
+        existing = claim_first(db().execute("SELECT id,cover_variant_id FROM decks WHERE user_id=? AND game_id=? AND name=? ORDER BY id", (uid, game_id, name)).fetchall(), claimed)
         if existing and strategy != "replace":
             summary["decks_skipped"] += 1
             continue
@@ -269,6 +279,7 @@ def restore_backup_decks(decks, strategy, changes):
                 "INSERT INTO decks(user_id,game_id,name,format_id,notes,created_at,updated_at) VALUES(?,?,?,?,?,?,?)",
                 (uid, game_id, name, profile["id"] if profile else "standard", deck.get("notes") or "", deck.get("created_at") or stamp, deck.get("updated_at") or stamp),
             ).lastrowid
+            claimed.add(deck_id)
             changes.append({"kind": "deck_created", "deck_id": deck_id})
         db().executemany("INSERT INTO deck_cards(deck_id,variant_id,zone,quantity) VALUES(?,?,?,?)", [(deck_id, variant_id, zone, quantity) for (variant_id, zone), quantity in cards.items()])
         if any(variant_id == deck.get("cover_variant_id") for variant_id, _ in cards):
@@ -316,7 +327,7 @@ def restore_backup_watchlists(watchlists, strategy, changes):
 def restore_backup_sheets(sheets, strategy, changes):
     """Like decks: a sheet is created when none of that name exists for the game, and an existing
     one keeps its cards unless the import runs with "replace"."""
-    uid, stamp, summary = user_id(), now_iso(), {"sheets_restored": 0, "sheets_skipped": 0}
+    uid, stamp, claimed, summary = user_id(), now_iso(), set(), {"sheets_restored": 0, "sheets_skipped": 0}
     games = {row["name"]: row["id"] for row in db().execute("SELECT id,name FROM games")}
     for sheet in sheets:
         game_id, name = games.get(sheet.get("game")), str(sheet.get("name") or "").strip()[:80]
@@ -327,7 +338,7 @@ def restore_backup_sheets(sheets, strategy, changes):
                 cards[row["match"]["variant_id"]] = (min(99, row["quantity"]), str(entry.get("label") or "").strip()[:24])
         if not game_id or not name or not cards:
             continue
-        existing = db().execute("SELECT id FROM trade_sheets WHERE user_id=? AND game_id=? AND name=?", (uid, game_id, name)).fetchone()
+        existing = claim_first(db().execute("SELECT id FROM trade_sheets WHERE user_id=? AND game_id=? AND name=? ORDER BY id", (uid, game_id, name)).fetchall(), claimed)
         if existing and strategy != "replace":
             summary["sheets_skipped"] += 1
             continue
@@ -350,6 +361,7 @@ def restore_backup_sheets(sheets, strategy, changes):
                     sheet.get("created_at") or stamp, stamp,
                 ),
             ).lastrowid
+            claimed.add(sheet_id)
             changes.append({"kind": "sheet_created", "sheet_id": sheet_id})
         db().executemany(
             "INSERT INTO trade_sheet_cards(sheet_id,variant_id,quantity,label) VALUES(?,?,?,?)",
