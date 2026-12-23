@@ -506,6 +506,7 @@ def ebay_key(configured):
     configured.public_key = pem.replace("\n", "")
     ophir_cards.ebay.PUBLIC_KEYS.clear()
     ophir_cards.ebay.KEY_LOOKUPS.clear()
+    query("DELETE FROM app_settings WHERE key LIKE 'ebay_public_key:%'")
     return key
 
 
@@ -558,6 +559,15 @@ def test_made_up_key_ids_do_not_flood_ebay(ebay_key, configured):
         assert response.status_code == 412
     assert len([url for _, url, _ in configured.calls if "/commerce/notification/" in url]) == limit
     assert anonymous.post("/ebay/account-deletion", data=body, content_type="application/json", headers=genuine).status_code == 204, "a key already known still works"
+    ophir_cards.ebay.PUBLIC_KEYS.clear()
+    assert anonymous.post("/ebay/account-deletion", data=body, content_type="application/json", headers=genuine).status_code == 204, "also after a restart: the key is stored"
+
+
+def test_a_signed_notice_of_an_odd_shape_is_acknowledged(ebay_key):
+    for body in (b'"text"', b"[1]", b'{"notification":[1]}', b'{"notification":{"data":"x"}}', b"no json"):
+        response = ophir_cards.app.test_client().post("/ebay/account-deletion", data=body, content_type="application/json",
+                                                      headers={"X-EBAY-SIGNATURE": signed(body, ebay_key)})
+        assert response.status_code == 204, body
 
 
 def test_a_deleted_account_is_forgotten(ebay_key):

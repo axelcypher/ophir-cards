@@ -55,7 +55,9 @@ PRICE_PROVIDER = "ebay"
 CONFIG_KEY = "ebay_config"
 APP_TOKEN_KEY = "ebay_app_token"
 DELETION_TOKEN_KEY = "ebay_deletion_token"
-# eBay's notification keys by id; they do not change, so they are fetched once per process.
+# eBay's notification keys by environment and id. They do not change, so each is fetched once and
+# kept in app_settings under this prefix; PUBLIC_KEYS saves the process reading it again.
+PUBLIC_KEY_PREFIX = "ebay_public_key:"
 PUBLIC_KEYS = {}
 # A key id is a UUID; it goes into the URL of eBay's public-key endpoint, so nothing else may.
 KEY_ID = re.compile(r"[A-Za-z0-9_-]{1,100}")
@@ -527,19 +529,27 @@ def deletion_endpoint():
 def public_key(connection, kid):
     if not isinstance(kid, str) or not KEY_ID.fullmatch(kid):
         raise EbayError("Die Benachrichtigung nennt keine gültige Schlüssel-ID.")
-    if kid not in PUBLIC_KEYS:
+    config = require_config(connection)
+    name = f'{PUBLIC_KEY_PREFIX}{config["environment"]}:{kid}'
+    if name not in PUBLIC_KEYS:
+        stored = connection.execute("SELECT value FROM app_settings WHERE key=?", (name,)).fetchone()
+        if stored:
+            PUBLIC_KEYS[name] = stored[0]
+    if name not in PUBLIC_KEYS:
         now = time.monotonic()
         KEY_LOOKUPS[:] = [at for at in KEY_LOOKUPS if now - at < 60]
         if len(KEY_LOOKUPS) >= KEY_LOOKUPS_PER_MINUTE:
             raise EbayError("Zu viele unbekannte Schlüssel-IDs in kurzer Zeit.")
         KEY_LOOKUPS.append(now)
-        config = require_config(connection)
         response, payload = rest_get(connection, f'{hosts(config)["api"]}/commerce/notification/v1/public_key/{kid}', app_token(connection), config)
         if response.status_code != 200 or not payload.get("key"):
             raise EbayError(rest_error(payload, "eBay hat den Schlüssel der Benachrichtigung nicht geliefert."), 502)
         body = re.sub(r"-----(BEGIN|END) PUBLIC KEY-----|\s", "", payload["key"])
-        PUBLIC_KEYS[kid] = "-----BEGIN PUBLIC KEY-----\n" + "\n".join(body[i:i + 64] for i in range(0, len(body), 64)) + "\n-----END PUBLIC KEY-----\n"
-    return PUBLIC_KEYS[kid]
+        key = "-----BEGIN PUBLIC KEY-----\n" + "\n".join(body[i:i + 64] for i in range(0, len(body), 64)) + "\n-----END PUBLIC KEY-----\n"
+        connection.execute("INSERT INTO app_settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", (name, key))
+        connection.commit()
+        PUBLIC_KEYS[name] = key
+    return PUBLIC_KEYS[name]
 
 
 def signed_by_ebay(connection, body, header):
@@ -552,7 +562,7 @@ def signed_by_ebay(connection, body, header):
         key = serialization.load_pem_public_key(public_key(connection, signature["kid"]).encode())
         key.verify(base64.b64decode(signature["signature"]), body, ec.ECDSA(hashes.SHA1()))
         return True
-    except (InvalidSignature, ValueError, KeyError, TypeError, EbayError) as error:
+    except (InvalidSignature, ValueError, KeyError, TypeError, RecursionError, EbayError) as error:
         app.logger.warning("eBay account deletion notice not verified: %s", error or type(error).__name__)
         return False
 
@@ -569,8 +579,10 @@ def ebay_account_deletion():
         return jsonify({"challengeResponse": digest})
     if not signed_by_ebay(connection, request.get_data(), request.headers.get("X-EBAY-SIGNATURE")):
         return "", 412
-    data = ((request.get_json(silent=True) or {}).get("notification") or {}).get("data") or {}
-    username = str(data.get("username") or "")
+    data = request.get_json(silent=True)
+    for part in ("notification", "data"):
+        data = data.get(part) if isinstance(data, dict) else None
+    username = str(data.get("username") or "") if isinstance(data, dict) else ""
     known = username and (
         connection.execute("SELECT 1 FROM ebay_accounts WHERE username=?", (username,)).fetchone()
         or connection.execute("SELECT 1 FROM ebay_sales WHERE buyer=? LIMIT 1", (username,)).fetchone())

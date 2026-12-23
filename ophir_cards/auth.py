@@ -5,6 +5,7 @@ serves it under the auth path of the shared host."""
 import json
 import math
 import os
+import sqlite3
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -71,10 +72,13 @@ def unique_username_from(candidate):
     return username
 
 
-def email_is_verified(claims):
-    """Only a provider that says so has vouched for the address: OIDC's email_verified true, as
+def email_is_verified(claims, email):
+    """Whether the provider has verified `email`, the address the account is matched by. Only a provider that says so has vouched for the address: OIDC's email_verified true, as
     Google sends it (its older endpoints as the string "true"). Authentik sends false from 2025.10
-    on unless a scope mapping vouches for it; a provider that sends nothing proves nothing."""
+    on unless a scope mapping vouches for it; a provider that sends nothing proves nothing.
+    The claim speaks for the standard "email" claim alone, not for another one set as email_claim."""
+    if not email or str(claims.get("email") or "").strip().lower() != email.strip().lower():
+        return False
     verified = claims.get("email_verified")
     return verified is True or (isinstance(verified, str) and verified.lower() == "true")
 
@@ -95,7 +99,8 @@ def resolve_oauth_identity(config, subject, email, display_name, email_verified=
         candidate = connection.execute(
             "SELECT * FROM users WHERE oauth_subject='' AND lower(email)=lower(?)", (email,),
         ).fetchone()
-        if candidate and not email_verified:
+        known = candidate or connection.execute("SELECT 1 FROM users WHERE lower(email)=lower(?)", (email,)).fetchone()
+        if known and not email_verified:
             # An address the provider has not verified proves nothing about who is logging in.
             # Neither is the existing account handed over, nor a second account created next to
             # it under the same address.
@@ -150,6 +155,19 @@ def login_retry_after(connection, ip, username):
     return wait
 
 
+def forget_login_failures(connection, ip, username):
+    """Writes only when there is something to forget, and never makes a correct sign-in fail: a
+    catalogue import may be holding the write lock."""
+    if not connection.execute("SELECT 1 FROM login_failures WHERE ip=? AND username=? LIMIT 1", (ip, username)).fetchone():
+        return
+    try:
+        connection.execute("DELETE FROM login_failures WHERE ip=? AND username=?", (ip, username))
+        connection.commit()
+    except sqlite3.OperationalError as error:
+        connection.rollback()
+        app.logger.warning("Failed sign-ins could not be cleared: %s", error)
+
+
 def record_login_failure(connection, ip, username):
     connection.execute("DELETE FROM login_failures WHERE failed_at<=?", (login_window_start(),))
     connection.execute("INSERT INTO login_failures(ip,username,failed_at) VALUES(?,?,?)", (ip, username, now_iso()))
@@ -179,8 +197,7 @@ def login():
         row = connection.execute("SELECT * FROM users WHERE username=?", (username,)).fetchone()
         if row and row["password_hash"] and check_password_hash(row["password_hash"], password):
             # Only this address's own typos are forgiven: a guesser elsewhere keeps counting.
-            connection.execute("DELETE FROM login_failures WHERE ip=? AND username=?", (ip, counted_name))
-            connection.commit()
+            forget_login_failures(connection, ip, counted_name)
             session.clear()
             session["user_id"] = row["id"]
             return redirect(next_target())
@@ -262,7 +279,10 @@ def oauth_callback():
         # request (Authentik does for some provider setups) must not make the login fail.
         claims = id_token_claims(config, token)
         try:
-            claims = {**claims, **fetch_userinfo(config, token)}
+            userinfo = fetch_userinfo(config, token)
+            if userinfo.get("email") != claims.get("email"):
+                claims.pop("email_verified", None)  # it spoke for the ID token's address
+            claims = {**claims, **userinfo}
         except OAuthConfigError as error:
             if not claims.get(config.get("subject_claim") or "sub"):
                 raise
@@ -288,7 +308,7 @@ def oauth_callback():
         session["user_id"] = link_user_id
         return redirect(with_query(target, linked="1"))
 
-    matched = resolve_oauth_identity(config, subject, email, display_name, email_verified=email_is_verified(claims))
+    matched = resolve_oauth_identity(config, subject, email, display_name, email_verified=email_is_verified(claims, email))
     if not matched:
         return redirect(login_url(error="no_account", target=target))
     session.clear()

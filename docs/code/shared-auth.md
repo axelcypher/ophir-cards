@@ -44,6 +44,7 @@ Every app also needs the same `SECRET_KEY` (in the homelab: `kv/docker-secrets/o
   2. else an account not linked yet with the same email (case-insensitive), then with the same username (case-insensitive), which is linked from then on;
   3. else a new account: username from the token (made unique), no password of its own, plus whatever a new account needs in the app (Ophir Cards: the default watchlists).
   Display name and role are taken from the token on every request, the email when the token has one.
+  The token does not say whether the email was verified, so a slave trusts whoever can create accounts at the master (its admins and, with `auto_provision`, its identity provider).
 - No valid token: pages redirect to the slave's `/login`, which redirects to `<auth path>/login?next=<slave path>/`; API calls answer 401 and the frontend goes to `/login` the same way.
 - `/login`, `/oauth/login` (GET) and `/logout` (POST, as 307 so it stays a POST) redirect to the same routes under the auth path.
 - Accounts, passwords and SSO links are the master's: the slave refuses changes to the own account (`PATCH /api/account`, password, SSO unlink) and to accounts in the admin area (create, change, delete) with 409. Its frontend shows these as managed by the master (bootstrap: `auth: {mode, base}`).

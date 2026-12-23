@@ -214,10 +214,41 @@ def test_sso_userinfo_wins_over_the_id_token_and_no_claims_at_all_fail(anonymous
 def test_sso_only_counts_an_email_the_provider_says_it_verified():
     """Google sends email_verified true (its older endpoints the string "true"); Authentik from
     2025.10 on sends false unless a scope mapping vouches for the address."""
-    verified = ophir_cards.auth.email_is_verified
-    assert verified({"email_verified": True}) and verified({"email_verified": "true"}) and verified({"email_verified": "True"})
+    def verified(email="a@example.com", **claims):
+        return ophir_cards.auth.email_is_verified({"email": "a@example.com", **claims}, email)
+    assert verified(email_verified=True) and verified(email_verified="true") and verified(email_verified="True")
     for claims in ({}, {"email_verified": None}, {"email_verified": False}, {"email_verified": "false"}, {"email_verified": 1}, {"email_verified": "yes"}):
-        assert not verified(claims), claims
+        assert not verified(**claims), claims
+    assert not verified("admin@example.com", upn="admin@example.com", email_verified=True), "vouches for the email claim, not for another one"
+
+
+def test_sso_does_not_mix_the_id_tokens_verification_with_userinfos_address(anonymous, monkeypatch):
+    import time
+
+    query("UPDATE users SET email='admin@example.com' WHERE username='admin'")
+    token = {"access_token": "at", "id_token": id_token({"sub": "attacker", "email": "own@example.com", "email_verified": True, "aud": "ophir-cards", "exp": time.time() + 300})}
+    response, _ = sso_callback(anonymous, monkeypatch, token, {"sub": "attacker", "email": "admin@example.com"})
+    assert response.headers["Location"].endswith("/login?error=no_account")
+
+
+def test_sso_makes_no_second_account_for_an_unverified_address_in_use(anonymous, monkeypatch):
+    query("UPDATE users SET email='admin@example.com', oauth_provider='generic', oauth_subject='the-admin' WHERE username='admin'")
+    accounts = query("SELECT COUNT(*) n FROM users")
+    response, _ = sso_callback(anonymous, monkeypatch, {"access_token": "at"}, {"sub": "attacker", "email": "admin@example.com", "email_verified": False})
+    assert response.headers["Location"].endswith("/login?error=no_account") and query("SELECT COUNT(*) n FROM users") == accounts
+
+
+def test_a_correct_sign_in_does_not_wait_for_the_write_lock(anonymous):
+    """A catalogue import may hold the lock for a while; a sign-in without failures only reads."""
+    import sqlite3
+
+    lock = sqlite3.connect(ophir_cards.config.DB_PATH)
+    lock.execute("BEGIN IMMEDIATE")
+    try:
+        assert sign_in(anonymous, password="demo-pass").status_code == 302
+    finally:
+        lock.rollback()
+        lock.close()
 
 
 def test_sso_without_email_verified_does_not_take_over_an_account(anonymous, monkeypatch):
