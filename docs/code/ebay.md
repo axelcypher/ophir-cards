@@ -68,7 +68,7 @@
 | GET / POST | `/ebay/account-deletion` | none | eBay's challenge and deletion notices (see above). |
 | GET / PUT | `/api/ebay/preset` | login | The template of one game (`game_id` required), with defaults and the list of shared keys. |
 | GET | `/api/ebay/policies` | login | The seller's business policies; `available: false` for accounts without them. |
-| GET | `/api/ebay/shipping-services` | login | Domestic shipping services of the marketplace (`GeteBayDetails`), kept in `app_settings` rows `ebay_public_key:<environment>:<kid>`. |
+| GET | `/api/ebay/shipping-services` | login | Domestic shipping services of the marketplace (`GeteBayDetails`), cached per process. |
 | GET / POST | `/api/ebay/drafts` | login | List drafts (optional `game_id`) with photos and item URL / create drafts. |
 | PATCH / DELETE | `/api/ebay/drafts/<id>` | login | Edit title, description, price, quantity, condition (not once published; an edit resets the status to `draft`) / delete the local draft. |
 | POST | `/api/ebay/drafts/<id>/verify` | login | Check at eBay without listing; returns fees and warnings. |
@@ -131,4 +131,4 @@
 - Accounts without business policies (private sellers, typically) ship "direct": shipping and returns are written into each listing (`PRESET_DEFAULTS` comment, `ebay_policies`).
 - Item specifics and other per-game choices live in a per-game template, while shipping and payment are the seller's and shared (`PRESET_DEFAULTS` comment, commit f3a2c76).
 - An uploaded photo URL is reused for 25 days because eBay drops pictures no listing uses after 30 (ebay_photos docstring).
-- Several values are kept in `app_settings` rows `ebay_public_key:<environment>:<kid>` and never invalidated: eBay's public keys and the shipping services per marketplace.
+- Several values are cached per process and never invalidated: eBay's public keys and the shipping services per marketplace.

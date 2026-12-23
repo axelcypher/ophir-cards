@@ -169,9 +169,14 @@ def forget_login_failures(connection, ip, username):
 
 
 def record_login_failure(connection, ip, username):
-    connection.execute("DELETE FROM login_failures WHERE failed_at<=?", (login_window_start(),))
-    connection.execute("INSERT INTO login_failures(ip,username,failed_at) VALUES(?,?,?)", (ip, username, now_iso()))
-    connection.commit()
+    try:
+        connection.execute("DELETE FROM login_failures WHERE failed_at<=?", (login_window_start(),))
+        connection.execute("INSERT INTO login_failures(ip,username,failed_at) VALUES(?,?,?)", (ip, username, now_iso()))
+        connection.commit()
+    except sqlite3.OperationalError as error:
+        # Locked for longer than busy_timeout (10 s): that wait slows guessing down well enough.
+        connection.rollback()
+        app.logger.warning("A failed sign-in could not be counted: %s", error)
 
 
 @app.route("/login", methods=["GET", "POST"])
@@ -280,7 +285,7 @@ def oauth_callback():
         claims = id_token_claims(config, token)
         try:
             userinfo = fetch_userinfo(config, token)
-            if userinfo.get("email") != claims.get("email"):
+            if "email" in userinfo and userinfo["email"] != claims.get("email"):
                 claims.pop("email_verified", None)  # it spoke for the ID token's address
             claims = {**claims, **userinfo}
         except OAuthConfigError as error:

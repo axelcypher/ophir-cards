@@ -563,6 +563,16 @@ def test_made_up_key_ids_do_not_flood_ebay(ebay_key, configured):
     assert anonymous.post("/ebay/account-deletion", data=body, content_type="application/json", headers=genuine).status_code == 204, "also after a restart: the key is stored"
 
 
+def test_a_broken_key_from_ebay_is_not_kept(ebay_key, configured):
+    good, configured.public_key = configured.public_key, "-----BEGIN PUBLIC KEY-----AAAA-----END PUBLIC KEY-----"
+    body = deletion_notice("someone")
+    for key, status in ((configured.public_key, 412), (good, 204)):
+        configured.public_key = key
+        response = ophir_cards.app.test_client().post("/ebay/account-deletion", data=body, content_type="application/json",
+                                                      headers={"X-EBAY-SIGNATURE": signed(body, ebay_key)})
+        assert response.status_code == status
+
+
 def test_a_signed_notice_of_an_odd_shape_is_acknowledged(ebay_key):
     for body in (b'"text"', b"[1]", b'{"notification":[1]}', b'{"notification":{"data":"x"}}', b"no json"):
         response = ophir_cards.app.test_client().post("/ebay/account-deletion", data=body, content_type="application/json",

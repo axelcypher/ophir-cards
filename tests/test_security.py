@@ -231,6 +231,15 @@ def test_sso_does_not_mix_the_id_tokens_verification_with_userinfos_address(anon
     assert response.headers["Location"].endswith("/login?error=no_account")
 
 
+def test_sso_uses_the_id_tokens_verified_address_when_userinfo_names_none(anonymous, monkeypatch):
+    import time
+
+    query("UPDATE users SET email='demo@example.com' WHERE username='demo'")
+    token = {"access_token": "at", "id_token": id_token({"sub": "abc", "email": "demo@example.com", "email_verified": True, "aud": "ophir-cards", "exp": time.time() + 300})}
+    sso_callback(anonymous, monkeypatch, token, {"sub": "abc"})
+    assert query("SELECT oauth_subject s FROM users WHERE username='demo'")[0]["s"] == "abc"
+
+
 def test_sso_makes_no_second_account_for_an_unverified_address_in_use(anonymous, monkeypatch):
     query("UPDATE users SET email='admin@example.com', oauth_provider='generic', oauth_subject='the-admin' WHERE username='admin'")
     accounts = query("SELECT COUNT(*) n FROM users")

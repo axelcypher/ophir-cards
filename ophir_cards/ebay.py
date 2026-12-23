@@ -527,6 +527,7 @@ def deletion_endpoint():
 
 
 def public_key(connection, kid):
+    from cryptography.hazmat.primitives import serialization
     if not isinstance(kid, str) or not KEY_ID.fullmatch(kid):
         raise EbayError("Die Benachrichtigung nennt keine gültige Schlüssel-ID.")
     config = require_config(connection)
@@ -546,6 +547,7 @@ def public_key(connection, kid):
             raise EbayError(rest_error(payload, "eBay hat den Schlüssel der Benachrichtigung nicht geliefert."), 502)
         body = re.sub(r"-----(BEGIN|END) PUBLIC KEY-----|\s", "", payload["key"])
         key = "-----BEGIN PUBLIC KEY-----\n" + "\n".join(body[i:i + 64] for i in range(0, len(body), 64)) + "\n-----END PUBLIC KEY-----\n"
+        serialization.load_pem_public_key(key.encode())  # ValueError: a broken answer is not kept
         connection.execute("INSERT INTO app_settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", (name, key))
         connection.commit()
         PUBLIC_KEYS[name] = key
