@@ -33,7 +33,7 @@ HTTP endpoints, all `@login_required`:
 - No flag: download, match and store everything.
 - `--if-needed`: after downloading Cardmarket, TCGCSV and the ECB rates, compare their versions (Cardmarket `createdAt` of product list and price guide per game, TCGCSV `last-updated.txt`, today's date for Yuyutei, the ECB rates) with `catalog_metadata.price_sync_versions`; if equal, return the stored counts with `skipped` and write nothing. Yuyutei is only scraped after this check.
 - `--dry-run`: match and check the safety floors, print counts, versions and match audits, write nothing.
-- Prints the result as JSON; any failure (download, safety floor) raises and leaves the stored prices as they were.
+- Prints the result as JSON, on one line except with `--dry-run`; any failure (download, safety floor) raises and leaves the stored prices as they were.
 - One run at a time: an exclusive, blocking `fcntl.flock` on `<data dir>/price-sync.lock`.
 - Callers: `docker-entrypoint.sh` (`--if-needed` at start and every 6 hours) and `POST /api/prices/sync`.
 
