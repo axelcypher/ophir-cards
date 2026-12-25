@@ -45,11 +45,11 @@ All are `@login_required`; everything read or written belongs to the session use
 Games are matched by name; items of an unknown game are skipped.
 
 - Collection: per (variant, condition, graded, grade label), the quantity is added (or, with `replace`, set). Notes and price override only overwrite when the backup has them. A row that did not exist keeps the backup's `created_at` and `last_added_at`.
-- Decks, by game + name: a missing deck is created; an existing one is skipped unless `replace`, which replaces all its cards. The backup's format is used when the game has it, else the game's first; zones the format does not know become `main`. The cover is restored only when it is among the restored cards.
+- Decks, by game + name: a missing deck is created; an existing one is skipped unless `replace`, which replaces all its cards. The backup's format is used when the game has it, else the game's first; zones the format does not know become `main`. The cover is restored only when it is among the restored cards. Names may repeat: the n-th deck of a name in the backup goes with the n-th one the user has (`claim_first`).
 - Watchlists, by game + name: created when missing; entries added; an existing entry's quantity changes only with `replace`.
 - Sheets, by game + name: like decks. Kind, sort, layout and background are validated (a background must be a built-in one, else `midnight`).
 - Pre-sheet backups (watchlists still carry an `is_sale_list` key): the old sale list - the flagged list, or a non-default list named "Verkaufsliste" - is restored as a WTS sheet, not as a watchlist.
-- Deals: created as the record they are, whatever the strategy, unless the user already has a deal with the same partner and `created_at`. Nothing is booked; status, timestamps, `booked` counts and events are taken over. A card this catalogue does not know keeps the backup's id and name.
+- Deals: created as the record they are, whatever the strategy, unless the user already has a deal with the same partner and `created_at`; several of them count one by one, as with decks. Nothing is booked; status, timestamps, `booked` counts and events are taken over. A card this catalogue does not know keeps the backup's id and name.
 
 ### Undo (`import_operations.changes`)
 

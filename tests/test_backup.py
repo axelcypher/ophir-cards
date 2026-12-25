@@ -180,6 +180,28 @@ def test_existing_deck_is_only_overwritten_with_replace(client):
     assert decks_and_lists()[0] == edited[0], "undo brings back the cards the deck had before"
 
 
+def test_decks_and_sheets_may_share_a_name(client):
+    """Regression: every new deck starts as "Neues Deck", and only one deck or sheet per name survived a restore."""
+    for variant_id in (EMBER8, TIDE8):
+        deck_id = client.post("/api/decks", json={"game_id": "vcard", "name": "Neues Deck"}).get_json()["id"]
+        client.post(f"/api/decks/{deck_id}/cards", json={"variant_id": variant_id, "zone": "auto", "delta": 2})
+        sheet_id = client.post("/api/trade-sheets", json={"game_id": "vcard", "name": "Neues Sheet"}).get_json()["id"]
+        client.post(f"/api/trade-sheets/{sheet_id}/cards", json={"variant_id": variant_id, "quantity": 1})
+    cards = lambda: [[row["variant_id"] for row in query(f"SELECT variant_id FROM {table} ORDER BY {parent}")]
+                     for table, parent in (("deck_cards", "deck_id"), ("trade_sheet_cards", "sheet_id"))]
+    before, backup = cards(), client.get("/api/export.json").get_json()
+
+    again = client.post("/api/import/json/apply", json={**backup, "strategy": "add"}).get_json()
+    assert (again["decks_skipped"], again["sheets_skipped"]) == (2, 2) and cards() == before
+    client.post("/api/import/json/apply", json={**backup, "strategy": "replace"})
+    assert cards() == before, "each one keeps its own cards"
+    for strategy in ("add", "replace"):
+        for table in ("deck_cards", "decks", "trade_sheet_cards", "trade_sheets"):
+            query(f"DELETE FROM {table}")
+        result = client.post("/api/import/json/apply", json={**backup, "strategy": strategy}).get_json()
+        assert (result["decks_restored"], result["sheets_restored"]) == (2, 2) and cards() == before
+
+
 def test_undo_removes_what_a_restore_created(client):
     backup = backup_with_decks_and_lists(client)
     wipe_user_data()
