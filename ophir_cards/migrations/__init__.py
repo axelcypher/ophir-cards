@@ -16,9 +16,9 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from ..config import now_iso
-from . import m0001_baseline, m0002_sale_lists_to_sheets, m0003_sheet_backgrounds, m0004_drop_classic_theme_setting, m0005_sheet_posts, m0006_communities, m0007_deals, m0008_one_comment_per_user, m0009_ebay, m0010_lock_demo_account, m0011_ebay_stats_and_sheets, m0012_ebay_listing_shipping, m0013_ebay_photos, m0014_ebay_sale_deals, m0015_price_observed_at_index, m0016_lookup_indexes, m0017_shared_sign_in
+from . import m0001_baseline, m0002_sale_lists_to_sheets, m0003_sheet_backgrounds, m0004_drop_classic_theme_setting, m0005_sheet_posts, m0006_communities, m0007_deals, m0008_one_comment_per_user, m0009_ebay, m0010_lock_demo_account, m0011_ebay_stats_and_sheets, m0012_ebay_listing_shipping, m0013_ebay_photos, m0014_ebay_sale_deals, m0015_price_observed_at_index, m0016_lookup_indexes, m0017_shared_sign_in, m0018_login_failures
 
-MIGRATIONS = [m0001_baseline, m0002_sale_lists_to_sheets, m0003_sheet_backgrounds, m0004_drop_classic_theme_setting, m0005_sheet_posts, m0006_communities, m0007_deals, m0008_one_comment_per_user, m0009_ebay, m0010_lock_demo_account, m0011_ebay_stats_and_sheets, m0012_ebay_listing_shipping, m0013_ebay_photos, m0014_ebay_sale_deals, m0015_price_observed_at_index, m0016_lookup_indexes, m0017_shared_sign_in]
+MIGRATIONS = [m0001_baseline, m0002_sale_lists_to_sheets, m0003_sheet_backgrounds, m0004_drop_classic_theme_setting, m0005_sheet_posts, m0006_communities, m0007_deals, m0008_one_comment_per_user, m0009_ebay, m0010_lock_demo_account, m0011_ebay_stats_and_sheets, m0012_ebay_listing_shipping, m0013_ebay_photos, m0014_ebay_sale_deals, m0015_price_observed_at_index, m0016_lookup_indexes, m0017_shared_sign_in, m0018_login_failures]
 
 BACKUPS_KEPT = 2
 
