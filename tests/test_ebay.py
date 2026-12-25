@@ -488,12 +488,12 @@ def deletion_notice(username):
                       separators=(",", ":")).encode()
 
 
-def signed(body, key):
+def signed(body, key, kid="key-1"):
     import base64
     from cryptography.hazmat.primitives import hashes
     from cryptography.hazmat.primitives.asymmetric import ec
     signature = base64.b64encode(key.sign(body, ec.ECDSA(hashes.SHA1()))).decode()
-    return base64.b64encode(json.dumps({"alg": "ECDSA", "kid": "key-1", "signature": signature, "digest": "SHA1"}).encode()).decode()
+    return base64.b64encode(json.dumps({"alg": "ECDSA", "kid": kid, "signature": signature, "digest": "SHA1"}).encode()).decode()
 
 
 @pytest.fixture
@@ -505,6 +505,8 @@ def ebay_key(configured):
     # eBay sends the key on one line.
     configured.public_key = pem.replace("\n", "")
     ophir_cards.ebay.PUBLIC_KEYS.clear()
+    ophir_cards.ebay.KEY_LOOKUPS.clear()
+    query("DELETE FROM app_settings WHERE key LIKE 'ebay_public_key:%'")
     return key
 
 
@@ -519,10 +521,63 @@ def test_the_deletion_endpoint_answers_ebays_challenge(admin):
     assert admin.get("/api/admin/ebay").get_json()["deletion_token"] == token
 
 
-def test_deletions_of_unknown_accounts_are_only_acknowledged(configured):
-    calls = len(configured.calls)
-    response = ophir_cards.app.test_client().post("/ebay/account-deletion", data=deletion_notice("someone"), content_type="application/json")
-    assert response.status_code == 204 and len(configured.calls) == calls
+def test_deletion_notices_do_not_reveal_which_accounts_are_known(ebay_key):
+    """Regression: a notice naming an unknown username was acknowledged (204) unchecked, one naming
+    a known username with a wrong signature refused (412) -- anyone could probe which eBay accounts
+    Ophir Cards knows. The signature is checked first now, whoever the notice names."""
+    connect()
+    anonymous = ophir_cards.app.test_client()
+    for username in ("kartenhai", "someone"):
+        for headers in ({}, {"X-EBAY-SIGNATURE": "not base64 json"}, {"X-EBAY-SIGNATURE": signed(b"{}", ebay_key)}):
+            response = anonymous.post("/ebay/account-deletion", data=deletion_notice(username), content_type="application/json", headers=headers)
+            assert response.status_code == 412, (username, headers)
+    body = deletion_notice("someone")
+    response = anonymous.post("/ebay/account-deletion", data=body, content_type="application/json", headers={"X-EBAY-SIGNATURE": signed(body, ebay_key)})
+    assert response.status_code == 204, "a genuine notice about an account Ophir Cards does not know is acknowledged"
+    assert query("SELECT username FROM ebay_accounts") == [{"username": "kartenhai"}]
+
+
+def test_the_key_id_of_a_notice_cannot_steer_the_request_for_ebays_key(ebay_key, configured):
+    """The kid of X-EBAY-SIGNATURE goes into the URL of eBay's public-key endpoint."""
+    body = deletion_notice("someone")
+    for kid in ("../../../sell/account/v1/payment_policy", "key-1?limit=1", "key-1#x", "key 1", "k" * 101, "", 7):
+        response = ophir_cards.app.test_client().post("/ebay/account-deletion", data=body, content_type="application/json",
+                                                      headers={"X-EBAY-SIGNATURE": signed(body, ebay_key, kid=kid)})
+        assert response.status_code == 412, kid
+    assert not [url for _, url, _ in configured.calls if "/commerce/notification/" in url]
+
+
+def test_made_up_key_ids_do_not_flood_ebay(ebay_key, configured):
+    """Anyone can post notices; each with a new key id would otherwise cost a request to eBay."""
+    anonymous, body, limit = ophir_cards.app.test_client(), deletion_notice("someone"), ophir_cards.ebay.KEY_LOOKUPS_PER_MINUTE
+    genuine = {"X-EBAY-SIGNATURE": signed(body, ebay_key)}
+    assert anonymous.post("/ebay/account-deletion", data=body, content_type="application/json", headers=genuine).status_code == 204
+    configured.public_key = ""
+    for attempt in range(limit + 5):
+        response = anonymous.post("/ebay/account-deletion", data=body, content_type="application/json",
+                                  headers={"X-EBAY-SIGNATURE": signed(body, ebay_key, kid=f"made-up-{attempt}")})
+        assert response.status_code == 412
+    assert len([url for _, url, _ in configured.calls if "/commerce/notification/" in url]) == limit
+    assert anonymous.post("/ebay/account-deletion", data=body, content_type="application/json", headers=genuine).status_code == 204, "a key already known still works"
+    ophir_cards.ebay.PUBLIC_KEYS.clear()
+    assert anonymous.post("/ebay/account-deletion", data=body, content_type="application/json", headers=genuine).status_code == 204, "also after a restart: the key is stored"
+
+
+def test_a_broken_key_from_ebay_is_not_kept(ebay_key, configured):
+    good, configured.public_key = configured.public_key, "-----BEGIN PUBLIC KEY-----AAAA-----END PUBLIC KEY-----"
+    body = deletion_notice("someone")
+    for key, status in ((configured.public_key, 412), (good, 204)):
+        configured.public_key = key
+        response = ophir_cards.app.test_client().post("/ebay/account-deletion", data=body, content_type="application/json",
+                                                      headers={"X-EBAY-SIGNATURE": signed(body, ebay_key)})
+        assert response.status_code == status
+
+
+def test_a_signed_notice_of_an_odd_shape_is_acknowledged(ebay_key):
+    for body in (b'"text"', b"[1]", b'{"notification":[1]}', b'{"notification":{"data":"x"}}', b"no json"):
+        response = ophir_cards.app.test_client().post("/ebay/account-deletion", data=body, content_type="application/json",
+                                                      headers={"X-EBAY-SIGNATURE": signed(body, ebay_key)})
+        assert response.status_code == 204, body
 
 
 def test_a_deleted_account_is_forgotten(ebay_key):

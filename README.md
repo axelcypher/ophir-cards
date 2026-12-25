@@ -51,6 +51,8 @@ Ophir Cards is the trading-card part of the Ophir series and was called DeckLedg
 
 4. Open <http://localhost:18081> and sign in as `admin` / `admin`. Change that password under **Admin → Benutzer** right away and create the other accounts there.
 
+Password sign-ins are throttled: after 10 failed attempts for one username or 30 from one address within 15 minutes, the login page answers 429 until the oldest of them is 15 minutes old, without checking the password. Single sign-on is not affected. Behind a reverse proxy set `TRUST_PROXY_HEADERS`, otherwise every client counts as the proxy's address.
+
 The first start creates the database in the `ophir_cards_data` volume and imports the catalogues in the background; the app serves while that runs. There is no synthetic seed: no demo account, cards, collections or prices. A database that still has the old `demo` / `deckledger` account gets it locked.
 
 ## Configuration
@@ -60,7 +62,7 @@ The first start creates the database in the `ophir_cards_data` volume and import
 | `SECRET_KEY` | env | Signs the session cookies. The container refuses to start without its own key; only `python app.py` falls back to a public development key | none | yes |
 | `DATABASE_PATH` | env | SQLite file; every cache (card images, thumbnails, sheet renders, uploaded backgrounds, card backs, eBay photos) lives in folders next to it | `ophir-cards.db` in the repo root; `/data/ophir-cards.db` in the image | no |
 | `PUBLIC_DIR` | env | Folder with set visuals, card backs and foil assets | `public/` in the repo root | no |
-| `TRUST_PROXY_HEADERS` | env | `true`, `1` or `yes`: honour `X-Forwarded-For` / `-Proto` / `-Host` / `-Prefix` | off | behind a TLS-terminating proxy |
+| `TRUST_PROXY_HEADERS` | env | `true`, `1` or `yes`: honour `X-Forwarded-For` (the client address the login throttle counts) / `-Proto` / `-Host` / `-Prefix` | off | behind a TLS-terminating proxy |
 | `OAUTH_CONFIG_PATH` | env | SSO config file that replaces the Admin UI settings | `/config/oauth.json` | no |
 | `OAUTH_CLIENT_ID`, `OAUTH_CLIENT_SECRET`, `OAUTH_DISCOVERY_URL` | env | SSO client credentials and discovery URL; with `OAUTH_CLIENT_ID` set they win over the Admin UI and SSO is on | empty | no |
 | `PUBLIC_PROFILE_URL` | env | Base URL public profile links are built on, with the path when the app is served under one (`https://ophir.example.org/cards`) | the address the settings page was opened on | no |
@@ -120,8 +122,8 @@ Ophir Cards can sign users in through one external OAuth2/OIDC identity provider
 Required are `client_id`, `client_secret` and either `discovery_url` (OIDC) or all three of `authorize_url`, `token_url` and `userinfo_url` (plain OAuth2). `account_matching` decides what happens on the first login of an identity Ophir Cards has not seen, each level including the ones before it:
 
 - `manual` (safest): the identity must already be linked; a user links their own account under **Einstellungen → Konto** while signed in with a password.
-- `email`: an identity whose email matches an unlinked local account (admins included) is linked to it, unless the provider reports the address as unverified (`email_verified: false`).
-- `auto_provision` (default): an identity whose email belongs to no account gets a new `user` account (never `admin`). An unverified address that matches an existing account is turned away.
+- `email`: an identity whose email matches an unlinked local account (admins included) is linked to it, but only when the provider vouches for the address with `email_verified: true`. Google does; Authentik sends `false` from 2025.10 on unless a custom `email` scope mapping returns `true`, which it should only do when every address is verified another way; providers that send no `email_verified` at all (Microsoft Entra ID, plain OAuth2) never match by email.
+- `auto_provision` (default): an identity whose email belongs to no account gets a new `user` account (never `admin`). An address that is not verified and matches an existing account is turned away.
 
 Most providers require an `https://` redirect URI. Behind a TLS-terminating reverse proxy set `TRUST_PROXY_HEADERS=true`, and only when the proxy is the sole way to reach the container: otherwise a direct client can spoof those headers.
 
@@ -208,7 +210,7 @@ pip install -r requirements-dev.txt
 python app.py
 ```
 
-`python app.py` starts Flask's debug server on port 8080 with `ophir-cards.db` in the repo root; `python catalog_sync.py --provider <id>` imports one game's catalogue into it.
+`python app.py` starts Flask's debug server on port 8080 with `ophir-cards.db` in the repo root (without `SECRET_KEY` it warns and signs sessions with a public development key); `python catalog_sync.py --provider <id>` imports one game's catalogue into it.
 
 - Code layout: `app.py` is only the entry point; the application is the `ophir_cards` package, the job scripts, sheet renderer and providers sit next to it. Module docs: [docs/code/](docs/code/architecture.md).
 - Schema changes: add `ophir_cards/migrations/mNNNN_<what>.py` with `NAME` and `apply(connection, context)` and list it in `MIGRATIONS`. A released migration is never edited; nothing else creates or alters tables (a test enforces it).
