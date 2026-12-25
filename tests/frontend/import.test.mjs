@@ -23,17 +23,12 @@ async function check(...files) {
 }
 
 describe('a backup file', () => {
-  test('is passed on with its decks, watchlists and sheets', async () => {
+  test('is passed on with its decks, watchlists, sheets and deals', async () => {
     const { sent, label } = await check(BACKUP);
-    assert.equal(label, 'backup.json · 1 Einträge · 1 Decks · 1 Watchlists · 1 Sheets');
+    assert.equal(label, 'backup.json · 1 Einträge · 1 Decks · 1 Watchlists · 1 Sheets · 1 Vorgänge');
     assert.equal(sent.length, 1);
     assert.equal(sent[0].url, '/api/import/json/preview');
-    for (const part of ['collection', 'decks', 'watchlists', 'trade_sheets']) assert.deepEqual(sent[0].body[part], BACKUP[part], part);
-  });
-
-  test('is passed on with its deals', { todo: 'BUG OC-1: the page leaves the deals of a backup out, so restoring it loses the whole sales history' }, async () => {
-    const { sent } = await check(BACKUP);
-    assert.deepEqual(sent[0].body.deals, BACKUP.deals);
+    for (const part of ['collection', 'decks', 'watchlists', 'trade_sheets', 'deals']) assert.deepEqual(sent[0].body[part], BACKUP[part], part);
   });
 
   test('of the first version is a bare list of cards', async () => {

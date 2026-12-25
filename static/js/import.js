@@ -1,6 +1,6 @@
 // Import and export dialog.
 
-let importMode='text', importJsonData=null, importJsonExtras={decks:[],watchlists:[]};
+let importMode='text', importJsonData=null, importJsonExtras={decks:[],watchlists:[],deals:[]};
 
 async function previewImport(){
   const box=$('#import-preview');box.classList.add('visible');
@@ -54,15 +54,15 @@ function setIeMode(mode){
 
 async function handleImportJsonFile(file){
   const nameLabel=$('#import-json-filename');
-  importJsonExtras={decks:[],watchlists:[],trade_sheets:[]};
+  importJsonExtras={decks:[],watchlists:[],trade_sheets:[],deals:[]};
   if(!file){importJsonData=null;nameLabel.textContent='';return}
   try{
     const parsed=JSON.parse(await file.text());
     importJsonData=Array.isArray(parsed)?parsed:(parsed.collection||[]);
-    if(!Array.isArray(parsed))importJsonExtras={decks:parsed.decks||[],watchlists:(parsed.watchlists||[]).filter(list=>list.entries?.length),trade_sheets:(parsed.trade_sheets||[]).filter(sheet=>sheet.cards?.length)};
+    if(!Array.isArray(parsed))importJsonExtras={decks:parsed.decks||[],watchlists:(parsed.watchlists||[]).filter(list=>list.entries?.length),trade_sheets:(parsed.trade_sheets||[]).filter(sheet=>sheet.cards?.length),deals:parsed.deals||[]};
     // Older backups carry the former fixed sale list among the watchlists; the server restores it as a sheet.
     const saleLists=importJsonExtras.watchlists.filter(list=>'is_sale_list' in list&&(list.is_sale_list||(!list.is_default&&list.name==='Verkaufsliste'))).length,watchCount=importJsonExtras.watchlists.length-saleLists,sheetCount=importJsonExtras.trade_sheets.length+saleLists;
-    const extras=[importJsonExtras.decks.length&&`${importJsonExtras.decks.length} Decks`,watchCount&&`${watchCount} Watchlists`,sheetCount&&`${sheetCount} Sheets`].filter(Boolean);
+    const extras=[importJsonExtras.decks.length&&`${importJsonExtras.decks.length} Decks`,watchCount&&`${watchCount} Watchlists`,sheetCount&&`${sheetCount} Sheets`,importJsonExtras.deals.length&&`${importJsonExtras.deals.length} Vorgänge`].filter(Boolean);
     nameLabel.textContent=`${file.name} · ${importJsonData.length} Einträge${extras.length?` · ${extras.join(' · ')}`:''}`;
   }catch(error){
     importJsonData=null;nameLabel.textContent='';
