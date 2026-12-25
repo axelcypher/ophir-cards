@@ -41,7 +41,7 @@ How every search box matches. A query is split into words; every word must occur
 `python catalog_sync.py [--if-needed [--max-age-hours H]] [--provider ID]`
 
 - No flag: every enabled row of `catalog_providers`, one after another.
-- `--if-needed`: only providers that are due: never imported at their current code (`last_synced_version != provider_version`). With `--max-age-hours H` (float) also those whose last run failed or never happened, or whose last run is H hours old or more. Prints `Alle Kataloge sind aktuell.` and exits 0 when none is due. `--max-age-hours` has no effect without `--if-needed`.
+- `--if-needed`: only providers that are due: never imported at their current code (`last_synced_version != provider_version`). With `--max-age-hours H` (float) also those whose last run failed or never happened, or whose last run is H hours old or more. Prints `INFO Alle Kataloge sind aktuell.` and exits 0 when none is due. `--max-age-hours` has no effect without `--if-needed`.
 - `--provider ID`: exactly that provider, ignoring staleness and the `enabled` flag; exit 1 if the id is unknown.
 - Exit code 1 if any provider failed, else 0.
 

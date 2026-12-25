@@ -83,7 +83,7 @@ def migrate(connection, database_path=None, migrations=None, log=print):
         pending = set(range(1, len(migrations) + 1)) - applied_versions(connection)
         holds_data = connection.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='users'").fetchone()
         if pending and holds_data and database_path:
-            log(f"Datenbank-Migration: Sicherung unter {back_up(connection, database_path, min(pending) - 1)}")
+            log(f"INFO Datenbank-Migration: Sicherung unter {back_up(connection, database_path, min(pending) - 1)}")
         while True:
             connection.execute("BEGIN IMMEDIATE")
             try:
@@ -107,6 +107,6 @@ def migrate(connection, database_path=None, migrations=None, log=print):
                     connection.execute("ROLLBACK")
                 raise
             done.append(version)
-            log(f"Datenbank-Migration {version:04d} angewendet: {migration.NAME}")
+            log(f"INFO Datenbank-Migration {version:04d} angewendet: {migration.NAME}")
     finally:
         connection.isolation_level = isolation_level

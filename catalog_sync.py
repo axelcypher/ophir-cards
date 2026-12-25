@@ -37,7 +37,7 @@ def validate(catalog: dict, provider_minimums: dict[str, tuple[int, int]]) -> No
             "printings": sum(1 for x in catalog["printings"].values() if x["game_id"] == game_id),
             "variants": sum(1 for x in catalog["variants"].values() if x["game_id"] == game_id),
         }
-    print(json.dumps(counts, indent=2), flush=True)
+    print("INFO Katalog geladen:", json.dumps(counts), flush=True)
     for game_id, (minimum_sets, minimum_cards) in provider_minimums.items():
         found = counts.get(game_id, {"sets": 0, "cards": 0})
         if found["sets"] < minimum_sets or found["cards"] < minimum_cards:
@@ -209,7 +209,7 @@ def write_database(catalog: dict, fetched_game_ids: set[str]) -> None:
         if migration_stats["mapped_variants"] or any(migration_stats[table] for table in (
             "collection_entries", "watchlist_entries", "named_watchlist_entries", "deck_cards"
         )):
-            print(f"hololive sele-Migration: {json.dumps(migration_stats, ensure_ascii=False)}", flush=True)
+            print(f"INFO hololive sele-Migration: {json.dumps(migration_stats, ensure_ascii=False)}", flush=True)
         # Stable IDs preserve all user data. Catalogue rows that vanished upstream are
         # only pruned while nothing a user entered still points at them.
         for table, records in (
@@ -249,7 +249,7 @@ def write_database(catalog: dict, fetched_game_ids: set[str]) -> None:
                 f"SELECT COUNT(*) FROM ({referenced}) WHERE variant_id IN (SELECT id FROM variants) AND variant_id NOT IN (SELECT id FROM incoming_variants)"
             ).fetchone()[0]
             if retained:
-                print(f"{retained} nicht mehr gelieferte Varianten bleiben erhalten, weil Sammlungen, Decks oder Watchlists sie verwenden.", flush=True)
+                print(f"INFO {retained} nicht mehr gelieferte Varianten bleiben erhalten, weil Sammlungen, Decks oder Watchlists sie verwenden.", flush=True)
                 connection.execute(f"INSERT OR IGNORE INTO incoming_variants(id) SELECT variant_id FROM ({referenced}) WHERE variant_id IN (SELECT id FROM variants)")
                 connection.execute("INSERT OR IGNORE INTO incoming_printings(id) SELECT printing_id FROM variants WHERE id IN (SELECT id FROM incoming_variants)")
                 connection.execute("INSERT OR IGNORE INTO incoming_identities(id) SELECT identity_id FROM printings WHERE id IN (SELECT id FROM incoming_printings)")
@@ -291,7 +291,7 @@ def write_database(catalog: dict, fetched_game_ids: set[str]) -> None:
 def run_single_provider(connection: sqlite3.Connection, provider_id: str) -> int:
     provider = get_provider(connection, provider_id)
     if not provider:
-        print(f"Unbekannter Provider: {provider_id}", file=sys.stderr, flush=True)
+        print(f"ERROR Unbekannter Provider: {provider_id}", file=sys.stderr, flush=True)
         return 1
     now = iso_now()
     try:
@@ -302,12 +302,12 @@ def run_single_provider(connection: sqlite3.Connection, provider_id: str) -> int
         counts = {"sets": len(catalog["sets"]), "cards": len(catalog["identities"])}
         mark_provider_result(connection, provider_id, ok=True, now=now, summary=counts)
         connection.commit()
-        print(f"{provider['label']}: Import erfolgreich.", flush=True)
+        print(f"INFO {provider['label']}: Import erfolgreich.", flush=True)
         return 0
     except Exception as exc:
         mark_provider_result(connection, provider_id, ok=False, now=now, error=str(exc))
         connection.commit()
-        print(f"{provider['label']}: Import fehlgeschlagen: {exc}", file=sys.stderr, flush=True)
+        print(f"ERROR {provider['label']}: Import fehlgeschlagen: {exc}", file=sys.stderr, flush=True)
         return 1
 
 
@@ -341,7 +341,7 @@ def main() -> int:
         providers = load_enabled_providers(connection)
         stale = [p for p in providers if not args.if_needed or due_for_refresh(p, args.max_age_hours)]
         if args.if_needed and not stale:
-            print("Alle Kataloge sind aktuell.", flush=True)
+            print("INFO Alle Kataloge sind aktuell.", flush=True)
             return 0
 
         # Each game is imported, validated and written on its own (every write is still one
@@ -349,7 +349,7 @@ def main() -> int:
         # importing, and each provider gets its own recorded result either way.
         failed = 0
         for provider in stale:
-            print(f"{provider['label']}: Import startet …", flush=True)
+            print(f"INFO {provider['label']}: Import startet …", flush=True)
             failed += run_single_provider(connection, provider["id"])
         return 1 if failed else 0
     finally:
@@ -360,5 +360,5 @@ if __name__ == "__main__":
     try:
         raise SystemExit(main())
     except Exception as exc:
-        print(f"Katalogimport fehlgeschlagen: {exc}", file=sys.stderr, flush=True)
+        print(f"ERROR Katalogimport fehlgeschlagen: {exc}", file=sys.stderr, flush=True)
         raise

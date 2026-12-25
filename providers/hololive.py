@@ -174,6 +174,11 @@ def fetch_catalog() -> dict:
         futures = [pool.submit(fetch_holo_product, product) for product in products]
         for future in as_completed(futures):
             merge(catalog, future.result())
+    # A tournament pool also lists cards whose number names no product: the cheer cards
+    # (hY01-001 ...). The products they are printed in deliver them, so the pool's copy goes.
+    homeless = {p["id"] for p in catalog["printings"].values() if p["attributes"]["virtualPoolSource"] and p["set_id"] not in catalog["sets"]}
+    catalog["printings"] = {key: p for key, p in catalog["printings"].items() if key not in homeless}
+    catalog["variants"] = {key: v for key, v in catalog["variants"].items() if v["printing_id"] not in homeless}
     for record in catalog["sets"].values():
         record["printed_card_count"] = len({p["identity_id"] for p in catalog["printings"].values() if p["set_id"] == record["id"]})
     return catalog

@@ -1093,14 +1093,14 @@ def synchronize(if_needed=False, dry_run=False) -> dict:
             compacted = compact_price_history(connection)
             connection.commit()
             if unchanged or compacted["months"]:
-                print(f"Preishistorie: {unchanged} unveränderte Zeilen entfernt, verdichtet: {compacted}", file=sys.stderr, flush=True)
+                print(f"INFO Preishistorie: {unchanged} unveränderte Zeilen entfernt, verdichtet: {compacted}", file=sys.stderr, flush=True)
             if unchanged:
                 # Hands the freed pages back to the file system; the history shrinks to a
                 # fraction of its size the first time this runs.
                 connection.execute("VACUUM")
         except sqlite3.Error as error:
             connection.rollback()
-            print(f"Preishistorie konnte nicht verdichtet werden: {error}", file=sys.stderr, flush=True)
+            print(f"WARN Preishistorie konnte nicht verdichtet werden: {error}", file=sys.stderr, flush=True)
         result.pop("audits", None)
         return result
     except Exception:
@@ -1118,7 +1118,11 @@ def main():
     os.makedirs(os.path.dirname(LOCK_PATH), exist_ok=True)
     with open(LOCK_PATH, "w", encoding="utf-8") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        print(json.dumps(synchronize(if_needed=args.if_needed, dry_run=args.dry_run), indent=2, ensure_ascii=False))
+        result = synchronize(if_needed=args.if_needed, dry_run=args.dry_run)
+        if args.dry_run:
+            print(json.dumps(result, indent=2, ensure_ascii=False))    # read by a person
+        else:
+            print("INFO Preise:", json.dumps(result, ensure_ascii=False), flush=True)
 
 
 if __name__ == "__main__":
