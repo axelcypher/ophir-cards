@@ -130,7 +130,6 @@ def test_replace_leaves_alone_what_the_file_does_not_name(client):
                                                         for row, now in zip(before["collection"], entered(client)["collection"])]}
 
 
-@pytest.mark.xfail(strict=True, reason="BUG OC-2: of several decks or sheets with the same name only one survives a restore")
 @pytest.mark.parametrize("strategy", ("add", "replace"))
 def test_decks_and_sheets_of_the_same_name_all_come_back(client, admin, strategy):
     """The app itself names every new one "Neues Deck" or "Neues Sheet"."""
@@ -146,14 +145,15 @@ def test_decks_and_sheets_of_the_same_name_all_come_back(client, admin, strategy
     assert names == [[EMBER8], [TIDE8], [EMBER8], [TIDE8]]
 
 
-@pytest.mark.xfail(strict=True, reason="BUG OC-9: two deals with one partner in the same second count as one, and the restore drops the second")
 def test_two_sales_to_one_buyer_in_one_purchase_both_come_back(client, admin):
     """What eBay reports for a buyer who takes two cards at once: one buyer, one moment, two sales."""
     for money in (9, 3):
         new_deal(client, ("give", EMBER8, 1, money), partner="buyer-a", money_in=money)
     query("UPDATE deals SET created_at='2026-10-01T12:00:00+00:00'")
-    restore(admin, client.get("/api/export.json").get_json())
-    assert [deal["money_in"] for deal in entered(admin)["deals"]] == [9.0, 3.0]
+    backup = client.get("/api/export.json").get_json()
+    for result in ({"deals_restored": 2, "deals_skipped": 0}, {"deals_restored": 0, "deals_skipped": 2}):
+        assert restore(admin, backup).get_json().items() >= result.items()
+        assert [deal["money_in"] for deal in entered(admin)["deals"]] == [9.0, 3.0]
 
 
 # ---- older files and another catalogue ---------------------------------------------------------------

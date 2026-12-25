@@ -236,9 +236,10 @@ def backup_sheets(payload):
 
 
 def claim_first(rows, claimed):
-    """The counterpart of a backup's deck or sheet among those of the same name. Names are not
-    unique (every new deck starts as "Neues Deck"), so each row stands for one item of the backup
-    only: the second "Neues Deck" of a backup goes with the second one here, or is created."""
+    """The counterpart of a backup's deck, sheet or deal among the rows that look like it. That is
+    not unique (every new deck starts as "Neues Deck", a buyer can take two cards at once), so each
+    row stands for one item of the backup only: the second "Neues Deck" of a backup goes with the
+    second one here, or is created."""
     row = next((row for row in rows if row["id"] not in claimed), None)
     if row:
         claimed.add(row["id"])
@@ -375,7 +376,7 @@ def restore_backup_deals(deals, changes):
     """Deals come back as the record they are: nothing is booked, because the collection of the
     same backup already is what those deals made it. One that is already there -- same partner,
     created at the same moment -- is left alone, whatever the import's strategy."""
-    uid, stamp, summary = user_id(), now_iso(), {"deals_restored": 0, "deals_skipped": 0}
+    uid, stamp, claimed, summary = user_id(), now_iso(), set(), {"deals_restored": 0, "deals_skipped": 0}
     games = {row["name"]: row["id"] for row in db().execute("SELECT id,name FROM games")}
     number = lambda value: max(0.0, float(value or 0))
     for deal in deals:
@@ -385,7 +386,7 @@ def restore_backup_deals(deals, changes):
         partner = str(deal.get("partner") or "").strip()[:80]
         if not game_id:
             continue
-        if db().execute("SELECT 1 FROM deals WHERE user_id=? AND created_at=? AND partner=?", (uid, created_at, partner)).fetchone():
+        if claim_first(db().execute("SELECT id FROM deals WHERE user_id=? AND created_at=? AND partner=? ORDER BY id", (uid, created_at, partner)).fetchall(), claimed):
             summary["deals_skipped"] += 1
             continue
         try:
@@ -400,6 +401,7 @@ def restore_backup_deals(deals, changes):
              str(deal.get("note") or "").strip()[:2000], deal.get("status") if deal.get("status") in DEAL_STATES else "open", *money,
              created_at, str(deal.get("updated_at") or stamp), deal.get("reserved_at"), deal.get("completed_at"), deal.get("received_at"), deal.get("cancelled_at")),
         ).lastrowid
+        claimed.add(deal_id)
         entries = [entry for entry in deal.get("cards") or [] if isinstance(entry, dict) and entry.get("side") in SIDES]
         for entry, row in zip(entries, parse_json_backup(entries)):
             # A card this catalogue does not have keeps the id and the name the backup knew it by.

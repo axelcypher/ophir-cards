@@ -49,7 +49,7 @@ Games are matched by name; items of an unknown game are skipped.
 - Watchlists, by game + name: created when missing; entries added; an existing entry's quantity changes only with `replace`.
 - Sheets, by game + name: like decks. Kind, sort, layout and background are validated (a background must be a built-in one, else `midnight`).
 - Pre-sheet backups (watchlists still carry an `is_sale_list` key): the old sale list - the flagged list, or a non-default list named "Verkaufsliste" - is restored as a WTS sheet, not as a watchlist.
-- Deals: created as the record they are, whatever the strategy, unless the user already has a deal with the same partner and `created_at`. Nothing is booked; status, timestamps, `booked` counts and events are taken over. A card this catalogue does not know keeps the backup's id and name.
+- Deals: created as the record they are, whatever the strategy, unless the user already has a deal with the same partner and `created_at`; several of them count one by one, as with decks. Nothing is booked; status, timestamps, `booked` counts and events are taken over. A card this catalogue does not know keeps the backup's id and name.
 
 ### Undo (`import_operations.changes`)
 
