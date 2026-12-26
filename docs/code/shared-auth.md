@@ -24,7 +24,7 @@ Every app also needs the same `SECRET_KEY` (in the homelab: `kv/docker-secrets/o
 ## The token
 
 - Cookie `ophir_auth`, path `/` (the whole host), `HttpOnly`, `SameSite=Lax`, `Secure` over https, no expiry date (a browser-session cookie, like the apps' own sessions).
-- Value: `itsdangerous.URLSafeTimedSerializer(SECRET_KEY, salt="ophir-auth-v1").dumps({"v": 1, "sub", "username", "name", "email", "role"})`. `sub` is the master's account id; `role` is `admin` or `user`. All values are strings.
+- Value: `itsdangerous.URLSafeTimedSerializer(SECRET_KEY, salt="ophir-auth-v1").dumps({"v": 1, "sub", "username", "name", "email", "role"})`. `sub` is the master's account id, which it never gives out twice; `role` is `admin` or `user`. All values are strings.
 - A slave accepts a token for `FRESH_SECONDS` (12 h) after it was signed. The master renews it on its own pages once it is older than `RENEW_AFTER_SECONDS` (1 h) and on every visit of `<auth path>/login`, each time after checking that the account still exists; it renews tokens up to `MASTER_MAX_AGE_SECONDS` (30 days) old. An account deleted or demoted at the master therefore stops working at the slaves within 12 hours.
 - `safe_next(value, default)` validates every `next`: only paths on the same host (`/…`, not `//…`, no backslashes or control characters).
 
@@ -54,7 +54,7 @@ Every app also needs the same `SECRET_KEY` (in the homelab: `kv/docker-secrets/o
 
 1. Copy `ophir_auth.py` unchanged.
 2. Read `OPHIR_AUTH_MODE`, `OPHIR_AUTH_PATH`, `OPHIR_AUTH_HOME` (through the config module, so tests can switch them).
-3. Add the `users.auth_subject` migration.
+3. Add the `users.auth_subject` migration; `users.id` has to be `AUTOINCREMENT`, so that no number is given out twice.
 4. Port `ophir_cards/shared_auth.py`: the `before_request` hook that sets `session["user_id"]` from the token (master: `sub` is the account id; slave: `local_account()`), the 404 for app routes under the auth path, the master's `after_request` that renews and clears the token, `auth_base()`, `next_target()`, `to_auth_path()`, `refuse_when_slave()`.
 5. In the sign-in routes: redirect to the auth path when `signs_in_elsewhere()`; end sign-ins at `next_target()`; keep `next` through the SSO round trip in the session; link-flow results go to `next` with `linked=1`/`oauth_error=<code>`.
 6. Refuse account changes in slave mode; show them as managed by the master in the frontend.
