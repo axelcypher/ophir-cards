@@ -96,6 +96,7 @@ Adding a migration: a new file with the next number, listed in `MIGRATIONS`; nev
 | 0016 | lookup indexes | Indexes on `ebay_listings(user_id, variant_id)`, `card_identities(canonical_name NOCASE)`, `deal_events(deal_id)`, `inbox_items(post_id)`, `applied_requests(created_at)`. |
 | 0017 | shared sign-in subject | `users.auth_subject` (`TEXT NOT NULL DEFAULT ''`, unique where not empty): the master's account id a slave account is linked to (see [shared-auth.md](shared-auth.md)). |
 | 0018 | login failures | `login_failures` (`ip`, `username`, `failed_at`): failed password sign-ins of the last 15 minutes, for the login throttle (see [auth.md](auth.md)). |
+| 0019 | account numbers are not reused | Rebuilds `users` with `id INTEGER PRIMARY KEY AUTOINCREMENT`; the next number leaves a gap of 1000 for numbers freed before. |
 
 ## Dependencies
 
@@ -116,6 +117,7 @@ Adding a migration: a new file with the next number, listed in `MIGRATIONS`; nev
 - `busy_timeout` 10 s on every connection: web requests race the background sync scripts and other gunicorn threads, and would otherwise fail with "database is locked".
 - The seed runs under `BEGIN IMMEDIATE` because gunicorn workers can import the app concurrently on a fresh volume; this keeps two first admins from being created.
 - `login_required` re-reads the `users` row on every request so an account an admin deleted stops working at once, not when its cookie expires.
+- An account number is never given out twice (migration 0019): sessions, the shared sign-in cookie and a slave's `auth_subject` name an account by nothing but its number.
 - Cross-site writes are rejected via Fetch Metadata / `Origin` instead of CSRF tokens because the API reads JSON regardless of Content-Type; clients sending neither header (scripts, tools) are not treated as cross-site browsers.
 - `TRUST_PROXY_HEADERS` is opt-in: it is needed behind a TLS-terminating proxy so `url_for(_external=True)` builds `https://` OAuth redirect URIs, but direct clients could spoof `X-Forwarded-*`.
 - Static URLs carry a content hash and are cached as immutable because hand-bumped `?v=N` values were forgotten and left stale files in browsers and the service worker.

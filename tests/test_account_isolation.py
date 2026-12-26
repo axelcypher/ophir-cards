@@ -145,3 +145,13 @@ def test_a_deleted_account_leaves_nothing_behind(admin, belongings, photo_dir): 
     assert query("PRAGMA foreign_key_check") == [], "no deck, list, sheet or deal cards without their owner"
     assert list(photo_dir.iterdir()) == []
     assert entered(admin) == kept, "the other account keeps everything"
+
+
+def test_the_session_of_a_deleted_account_does_not_open_the_next_one(admin):
+    account = lambda name, role: admin.post("/api/admin/users", json={"username": name, "password": f"{name}-geheim-1", "display_name": name, "role": role}).get_json()["id"]
+    former = account("alice", "user")
+    session = login(("alice", "alice-geheim-1"))
+    admin.delete(f"/api/admin/users/{former}")
+    assert account("bob", "admin") > former
+    assert session.get("/api/admin/users").status_code == 401
+    assert session.get("/api/bootstrap").status_code == 401

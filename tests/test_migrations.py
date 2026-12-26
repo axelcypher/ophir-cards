@@ -340,6 +340,44 @@ def test_the_demo_account_is_locked_while_it_has_the_published_password(tmp_path
     connection.close()
 
 
+def test_accounts_keep_their_numbers_and_a_freed_one_does_not_come_back(tmp_path):
+    """Migration 0019 rebuilds the accounts table: nothing that refers to an account may get lost, and
+    a number freed before the upgrade counts as used too."""
+    path = tmp_path / "old.db"
+    run(path, migrations=migrations.MIGRATIONS[:18])
+    connection = connect(path)
+    connection.execute("PRAGMA foreign_keys=ON")
+    add = "INSERT INTO users(username,display_name,password_hash,role,created_at,email,oauth_provider,oauth_subject,auth_subject) VALUES(?,?,?,?,?,?,?,?,?)"
+    connection.execute(add, ("alice", "Alice", "hash-a", "admin", "t1", "alice@example.test", "generic", "sso-a", ""))
+    connection.execute(add, ("bob", "Bob", "hash-b", "user", "t2", "", "", "", "7"))
+    freed = connection.execute(add, ("carol", "Carol", "hash-c", "user", "t3", "", "", "", "")).lastrowid
+    connection.execute("DELETE FROM users WHERE id=?", (freed,))
+    connection.execute("INSERT INTO user_settings(user_id,key,value) VALUES(2,'language','DE')")
+    connection.execute("INSERT INTO ebay_listings(user_id,item_id,synced_at) VALUES(2,'item-1','t')")
+    connection.commit()
+    before = [tuple(row) for row in connection.execute("SELECT id,username,display_name,password_hash,role,created_at,email,oauth_provider,oauth_subject,auth_subject FROM users ORDER BY id")]
+    connection.close()
+
+    run(path)
+
+    connection = connect(path)
+    try:
+        connection.execute("PRAGMA foreign_keys=ON")
+        assert [tuple(row) for row in connection.execute("SELECT id,username,display_name,password_hash,role,created_at,email,oauth_provider,oauth_subject,auth_subject FROM users ORDER BY id")] == before
+        assert connection.execute("SELECT COUNT(*) FROM user_settings WHERE user_id=2").fetchone()[0] == 1
+        assert connection.execute("SELECT COUNT(*) FROM ebay_listings WHERE user_id=2").fetchone()[0] == 1
+        assert connection.execute("PRAGMA foreign_key_check").fetchall() == []
+        first = connection.execute(add, ("dave", "Dave", "", "user", "t4", "", "", "", "")).lastrowid
+        connection.execute("DELETE FROM users WHERE id=?", (first,))
+        second = connection.execute(add, ("erin", "Erin", "", "user", "t5", "", "", "", "")).lastrowid
+        assert second > first > freed
+        for taken in (("frank", "Frank", "", "user", "t6", "", "generic", "sso-a", ""), ("grace", "Grace", "", "user", "t7", "", "", "", "7"), ("bob", "Bob", "", "user", "t8", "", "", "", "")):
+            with pytest.raises(sqlite3.IntegrityError):
+                connection.execute(add, taken)
+    finally:
+        connection.close()
+
+
 @pytest.mark.parametrize("statement, index", [
     ("SELECT MAX(observed_at) FROM price_observations", "idx_prices_observed_at"),
     ("SELECT 1 FROM ebay_listings l WHERE l.user_id=1 AND l.variant_id='x' AND l.status='active'", "idx_ebay_listings_variant"),
