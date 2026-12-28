@@ -528,7 +528,8 @@ def map_generic(connection, game_id: str, products: list) -> tuple[list[dict], d
     """
     rows = [row for row in variant_rows(connection, game_id) if collector_key(row["collector_number"])]
     if not rows or not products:
-        return [], {"mode": None, "skipped": "keine Varianten oder keine Cardmarket-Produkte für dieses Spiel"}
+        return [], {"mode": None, "skipped": "keine Varianten oder keine Cardmarket-Produkte für dieses Spiel",
+                    "variants_seen": len(rows)}   # an empty product list falls under the safety floor
 
     bracket_hits = sum(1 for p in products if bracket_product_key(p["name"]))
     use_bracket = bracket_hits / len(products) >= 0.5
