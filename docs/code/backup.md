@@ -11,7 +11,7 @@ All are `@login_required`; everything read or written belongs to the session use
 | Method | Path | What it does |
 | --- | --- | --- |
 | POST | `/api/import/preview` | `{text, game_id, language, condition}` (defaults `lorcana`, `EN`, `Near Mint`) -> one result per non-empty line. Writes nothing. |
-| POST | `/api/import/apply` | Same input plus `strategy`: `replace` sets the quantity, anything else adds to it. Writes the matched lines into ungraded collection rows and records an `import_operations` row. Returns `{operation_id, applied}`. |
+| POST | `/api/import/apply` | Same input plus `strategy`: `replace` sets the quantity (several lines of one card and condition add up), anything else adds to it. Writes the matched lines into ungraded collection rows and records an `import_operations` row. Returns `{operation_id, applied}`. |
 | POST | `/api/import/json/preview` | A backup payload -> one result row per collection entry, plus one summary row per deck, watchlist, sheet and deal (`kind`, how many of its cards were found, or that its game does not exist here). Writes nothing. |
 | POST | `/api/import/json/apply` | A backup payload plus `strategy` (`add` default, or `replace`) -> restores everything (see below) and records one `import_operations` row (`source_text` `json-backup`). Returns counts per part and `operation_id`. |
 | POST | `/api/import/<operation_id>/undo` | Reverts one text or backup import, once. 404 when the operation is unknown, another user's or already undone. |

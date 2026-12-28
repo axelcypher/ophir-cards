@@ -504,14 +504,16 @@ def import_json_apply():
 def import_apply():
     p = request.get_json(force=True)
     rows = parse_import(p.get("text",""),p.get("game_id","lorcana"),p.get("language","EN"),p.get("condition","Near Mint"))
-    changes = []
+    changes, imported = [], set()
     import_stamp = now_iso()
     for row in rows:
         if row["status"] != "matched" or not row.get("match"): continue
         vid, cond, qty = row["match"]["variant_id"], row["condition"], row["quantity"]
         old = db().execute("SELECT quantity,last_added_at FROM collection_entries WHERE user_id=? AND variant_id=? AND condition=? AND is_graded=0 AND grade_label=''", (user_id(),vid,cond)).fetchone()
         before = old["quantity"] if old else 0
-        after = qty if p.get("strategy") == "replace" else before + qty
+        # "replace" replaces what was there before the import, not the card's earlier lines in it.
+        after = qty if p.get("strategy") == "replace" and (vid,cond) not in imported else before + qty
+        imported.add((vid,cond))
         last_added_at = import_stamp if after > before else (old["last_added_at"] if old else import_stamp)
         db().execute(
             """INSERT INTO collection_entries(user_id,variant_id,condition,quantity,is_graded,grade_label,created_at,last_added_at)
