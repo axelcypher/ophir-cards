@@ -90,8 +90,7 @@ def replaced(part, content):
     lambda market: [product.update(name=f'Neu: {product["name"]} / EN') for product in market.products["products"]],
     replaced("priceGuide", b"<html>We are down for maintenance</html>"), replaced("priceGuide", b'{"createdAt": "2026-12-02", "priceGuides": [{"idPro'), replaced("priceGuide", b""),
     replaced("productList", HTTPError("https://market.example.test", 503, "Service Unavailable", {}, None)), replaced("priceGuide", URLError("timed out")),
-    replaced("eurofxref", b'<Envelope><Cube time="2026-12-02"><Cube currency="USD" rate="1.1"/></Cube></Envelope>'),
-), ids=("all 0", "all null", "text", "negative", "no rows", "no list", "most products gone", "names changed", "html", "cut off", "empty file", "503", "no answer", "rates incomplete"))
+), ids=("all 0", "all null", "text", "negative", "no rows", "no list", "most products gone", "names changed", "html", "cut off", "empty file", "503", "no answer"))
 def test_a_broken_file_leaves_every_price_alone(client, market, damage):
     before = stored()
     damage(market)
@@ -99,6 +98,30 @@ def test_a_broken_file_leaves_every_price_alone(client, market, damage):
         price_sync.synchronize()
     assert stored() == before
     assert price_of(client, EMBER8, "vcard-card-ember8")["price"] == 4.5
+
+
+def test_one_games_broken_file_does_not_stop_the_others(client, market):
+    query("UPDATE games SET price_method='cardmarket',cardmarket_game_id=98 WHERE id='one-piece'")
+    query("INSERT INTO marketplace_products(provider_id,external_product_id,variant_id,game_id,source_url,match_method,matched_at,attributes) SELECT 'cardmarket','op',id,'one-piece','','t','t','{}' FROM variants WHERE id NOT LIKE 'vcard-%' LIMIT 1")
+    market.files["products_singles_98"] = HTTPError("https://market.example.test", 503, "Service Unavailable", {}, None)
+    for row in market.guide["priceGuides"]:
+        row["trend"] += 1
+    with pytest.raises(RuntimeError, match="Nur ein Teil der Preise ist neu.*one-piece.*503"):
+        price_sync.synchronize()
+    assert price_of(client, EMBER8, "vcard-card-ember8")["price"] == 5.5
+    assert len(query("SELECT * FROM marketplace_products WHERE game_id='one-piece'")) == 1, "the failed game keeps its products"
+    with pytest.raises(RuntimeError):
+        price_sync.synchronize(if_needed=True)   # not taken for done
+
+
+@pytest.mark.parametrize("answer", (URLError("timed out"), b'<Envelope><Cube time="2026-12-02"><Cube currency="USD" rate="1.1"/></Cube></Envelope>'), ids=("no answer", "rates incomplete"))
+def test_without_new_exchange_rates_the_last_ones_are_used(client, market, answer):
+    market.files["eurofxref"] = answer
+    for row in market.guide["priceGuides"]:
+        row["trend"] += 1
+    with pytest.raises(RuntimeError, match="ecb"):
+        price_sync.synchronize()
+    assert price_of(client, EMBER8, "vcard-card-ember8")["price"] == 5.5
 
 
 def test_an_empty_product_list_leaves_every_price_alone(client, market):
@@ -124,14 +147,15 @@ def test_a_card_without_a_price_today_does_not_fall_to_zero(client, market, tren
 
 @pytest.mark.parametrize("game", ("lorcana", "one-piece"))
 def test_the_large_games_have_a_floor_of_their_own(client, market, game):
-    """A handful of matches for a game with thousands of cards is a broken run, not a small market."""
-    before = stored()
+    """A handful of matches for a game with thousands of cards is a broken run, not a small market:
+    nothing of it is stored, and the other game is imported all the same."""
     query("UPDATE games SET price_method='cardmarket',cardmarket_game_id=98 WHERE id=?", (game,))
     market.files["products_singles_98"] = {"createdAt": "2026-12-02", "products": [{"idProduct": 1, "name": "Nami (OP01-016)", "idExpansion": 1, "dateAdded": "2022-12-02"}]}
     market.files["price_guide_98"] = {"createdAt": "2026-12-02", "priceGuides": [{"idProduct": 1, "trend": 1}]}
     with pytest.raises(RuntimeError, match="unter Sicherheitsgrenze"):
         price_sync.synchronize()
-    assert stored() == before
+    assert {row["game_id"] for row in query("SELECT game_id FROM marketplace_products")} == {"vcard"}
+    assert not query("SELECT * FROM price_observations WHERE variant_id NOT LIKE 'vcard-%'")
 
 
 def test_the_same_days_files_are_imported_once(client, market):
