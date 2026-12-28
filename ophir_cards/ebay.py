@@ -1441,6 +1441,10 @@ def deals_from_sales(connection, uid):
     made = 0
     with on_connection(connection):
         for sale in sales:
+            known = booked_deal(connection, uid, sale)
+            if known:
+                connection.execute("UPDATE ebay_sales SET deal_id=? WHERE id=?", (known["id"], sale["id"]))
+                continue
             sold_at = sale["sold_at"] or now_iso()
             quantity = max(1, int(sale["quantity"] or 1))
             total = round(sale["price"], 2) if sale["price"] is not None else 0.0
@@ -1466,6 +1470,21 @@ def deals_from_sales(connection, uid):
             made += 1
     connection.commit()
     return made
+
+
+def booked_deal(connection, uid, sale):
+    """The deal this sale already is, when a restored backup brought it: the backup holds the deals,
+    but not which sale each belongs to, and its collection is already without the sold copies. Same
+    card, sold at the same moment to the same buyer (or a buyer removed since), and not the deal of
+    another sale."""
+    if not sale["sold_at"]:
+        return None
+    return connection.execute(
+        """SELECT d.id FROM deals d JOIN deal_cards c ON c.deal_id=d.id AND c.side='give' AND c.variant_id=?
+           WHERE d.user_id=? AND d.platform='eBay' AND d.created_at=? AND d.partner IN (?,'')
+             AND NOT EXISTS (SELECT 1 FROM ebay_sales s WHERE s.user_id=d.user_id AND s.deal_id=d.id)
+           ORDER BY c.quantity=? DESC,d.partner='',d.id LIMIT 1""",
+        (sale["variant_id"], uid, sale["sold_at"], sale["buyer"][:80], max(1, int(sale["quantity"] or 1)))).fetchone()
 
 
 def own_deal_of(connection, deal_id):
