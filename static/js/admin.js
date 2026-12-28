@@ -319,6 +319,7 @@ def fetch_catalog() -&gt; dict:
     catch(error){toast(error.message)}
   });
   $$('[data-delete-provider]',content).forEach(button=>button.onclick=async()=>{
+    if(!confirm(`Provider „${button.dataset.deleteProvider}“ löschen? Eigener Code und eigene Grenzwerte gehen verloren. Ein mitgelieferter Provider kommt mit seinem ursprünglichen Code eingeschaltet zurück.`))return;
     await api(`/api/admin/providers/${button.dataset.deleteProvider}`,{method:'DELETE'});
     toast('Provider gelöscht'); renderAdmin();
   });
@@ -381,6 +382,8 @@ async function renderManualCards(gameId){
       <button class="icon-button" data-delete-manual-card="${c.id}" title="Löschen">✕</button>
     </div>`).join(''):'<p class="muted">Noch keine manuellen Karten für dieses TCG.</p>';
   $$('[data-delete-manual-card]',list).forEach(button=>button.onclick=async()=>{
+    const name=cards.find(card=>card.id===button.dataset.deleteManualCard).canonical_name;
+    if(!confirm(`Karte „${name}“ löschen? Sie verschwindet bei allen Konten aus Sammlung, Decks, Watchlists, Sheets und eBay-Entwürfen.`))return;
     await api(`/api/admin/games/${gameId}/manual-cards/${button.dataset.deleteManualCard}`,{method:'DELETE'});
     toast('Karte gelöscht'); renderManualCards(gameId);
   });
