@@ -97,7 +97,7 @@ def fetch_feed(url):
         payload = response.read(2_000_000)
         return payload, pause_from(response.headers)
     except HTTPError as error:
-        wait = pause_from(error.headers)
+        wait = pause_after_refusal(error.headers)
         if error.code == 429:
             raise FeedError("Reddit lässt gerade keine weitere Abfrage zu.", wait) from error
         if error.code in (403, 404):
@@ -115,6 +115,18 @@ def pause_from(headers):
     except (TypeError, ValueError):
         return FALLBACK_PAUSE_SECONDS
     return max(2, int(reset) + 2) if remaining < 1 else 2
+
+
+def pause_after_refusal(headers):
+    """Seconds until the next request after an error answer: its own wait, else the fallback."""
+    if headers.get("x-ratelimit-remaining") is not None:
+        wait = pause_from(headers)
+        if wait > 2:
+            return wait
+    try:
+        return max(2, int(headers.get("retry-after") or FALLBACK_PAUSE_SECONDS))
+    except ValueError:
+        return FALLBACK_PAUSE_SECONDS
 
 
 def plain_text(markup):

@@ -788,7 +788,7 @@ def round_price(amount, rounding):
     if rounding == "up99":
         return int(amount) + 0.99
     if rounding == "up49":
-        return int(amount) + (0.49 if amount - int(amount) <= 0.49 else 0.99)
+        return int(amount) + (0.49 if round(amount - int(amount), 2) <= 0.49 else 0.99)
     return round(amount, 2)
 
 
@@ -1354,6 +1354,8 @@ def sync_listings(connection, uid):
         )
         return item_id
 
+    # Only these can have ended: what goes online after its list was read is in no list either.
+    active_before = {row[0] for row in connection.execute("SELECT item_id FROM ebay_listings WHERE user_id=? AND status='active'", (uid,))}
     # Every page is fetched before anything is written: the first write takes the database's
     # write lock, and the app's own writes would wait out (or give up on) every eBay call after it.
     # A call that fails now leaves the stored listings as they were instead of half updated.
@@ -1390,10 +1392,9 @@ def sync_listings(connection, uid):
             )
             counts["sold"] += cursor.rowcount
     # What was active and is not any more ended without eBay saying how (outside the 60 days).
-    placeholders = ",".join("?" * len(seen_active))
-    connection.execute(
-        f"UPDATE ebay_listings SET status='ended',synced_at=? WHERE user_id=? AND status='active'" + (f" AND item_id NOT IN ({placeholders})" if seen_active else ""),
-        (stamp, uid, *seen_active),
+    connection.executemany(
+        "UPDATE ebay_listings SET status='ended',synced_at=? WHERE user_id=? AND status='active' AND item_id=?",
+        [(stamp, uid, item_id) for item_id in active_before - seen_active],
     )
     connection.execute("UPDATE ebay_accounts SET listings_synced_at=?,last_error='' WHERE user_id=?", (stamp, uid))
     connection.commit()
