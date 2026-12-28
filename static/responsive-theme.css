@@ -873,3 +873,13 @@ body.dark.mobile-modern .content .variant-badge.tier-foil.missing { opacity:.55;
 @media (min-width:1024px) {
   body.dark.mobile-modern .deck-catalog-filter-secondary .op-color-filter { padding:1px; }
 }
+
+/* A phone held sideways has the sidebar but little height: its user menu has to stay on screen. */
+@media (min-width:761px) and (max-height:480px) {
+  body.dark.mobile-modern .sidebar { padding-block:8px; }
+  body.dark.mobile-modern .brand { padding-bottom:6px; }
+  body.dark.mobile-modern .main-nav { gap:0; }
+  body.dark.mobile-modern .main-nav .nav-item { min-height:36px;height:36px; }
+  body.dark.mobile-modern .user-menu { min-height:0;padding-top:6px; }
+  body.dark.mobile-modern .edit-panel { margin-block:0; }
+}
