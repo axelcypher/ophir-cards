@@ -6,7 +6,7 @@ import re
 from flask import jsonify, request
 from werkzeug.security import check_password_hash, generate_password_hash
 
-from .shared_auth import refuse_when_slave
+from .shared_auth import password_change, refuse_when_slave
 from .web import app, db, login_required, user_id
 
 
@@ -74,7 +74,8 @@ def update_account_password():
     # current-password check so it can SET one for the first time, not just change one.
     if row["password_hash"] and not check_password_hash(row["password_hash"], current_password):
         return jsonify({"error": "Aktuelles Passwort ist nicht korrekt."}), 401
-    db().execute("UPDATE users SET password_hash=? WHERE id=?", (generate_password_hash(new_password), user_id()))
+    db().execute("UPDATE users SET password_hash=?,password_changed_at=? WHERE id=?",
+                 (generate_password_hash(new_password), password_change(user_id()), user_id()))
     db().commit()
     return jsonify({"saved": True})
 

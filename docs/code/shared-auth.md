@@ -36,6 +36,7 @@ Every app also needs the same `SECRET_KEY` (in the homelab: `kv/docker-secrets/o
 - `<auth path>/oauth/login?next=<path>` starts SSO; the callback ends at `next`. A signed-in person linking SSO to their account (Settings) uses the same route and comes back with `?linked=1` or `?oauth_error=<code>`.
 - `<auth path>/logout` (POST) signs out and sends people to `next` or the sign-in form.
 - On the shared host the master's own `/login`, `/oauth/login` and `/logout` send people to the auth path. On a host of its own (served at the root), it signs people in there as a standalone app would, and the token is set for that host.
+- Setting a password (one's own or by an admin) stores `users.password_changed_at`. The master refuses host-wide sign-ins and sessions from before it, except on the device that made the change; the slaves follow once their token is older than `FRESH_SECONDS`.
 
 ## Slave
 

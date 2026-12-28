@@ -6,6 +6,7 @@ import json
 import math
 import os
 import sqlite3
+import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -204,7 +205,7 @@ def login():
             # Only this address's own typos are forgiven: a guesser elsewhere keeps counting.
             forget_login_failures(connection, ip, counted_name)
             session.clear()
-            session["user_id"] = row["id"]
+            session["user_id"], session["signed_in_at"] = row["id"], int(time.time())
             return redirect(next_target())
         record_login_failure(connection, ip, counted_name)
         return render_template("login.html", error="Benutzername oder Passwort ist nicht korrekt.", **oauth_context), 401
@@ -317,7 +318,7 @@ def oauth_callback():
     if not matched:
         return redirect(login_url(error="no_account", target=target))
     session.clear()
-    session["user_id"] = matched["id"]
+    session["user_id"], session["signed_in_at"] = matched["id"], int(time.time())
     return redirect(target)
 
 
