@@ -253,7 +253,6 @@ def test_undo_takes_the_whole_restore_back(client, admin):
     assert entered(admin, "decks.updated_at") == before
 
 
-@pytest.mark.xfail(strict=True, reason="BUG OC-10: undo of an import that names a card twice stops half way, at the quantity after the first line")
 @pytest.mark.parametrize("strategy", ("add", "replace"))
 def test_undo_returns_to_the_quantity_before_the_import(client, strategy):
     """A pasted list often has a card on two lines."""
