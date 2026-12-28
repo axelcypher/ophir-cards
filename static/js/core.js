@@ -78,7 +78,14 @@ const api = async (url, options={}) => {
     // "Unexpected token '<'" parse error, which is meaningless to a user.
     throw new Error(`Serverfehler (${response.status})`);
   }
-  if (!response.ok) throw new Error(data.error || 'Anfrage fehlgeschlagen');
+  if (!response.ok) {
+    // isClientError marks a request the app itself rejected and that can never succeed as-is
+    // (a 4xx with a JSON error body), as opposed to a transient 5xx, a gateway page or 408/429.
+    // syncOfflineQueue() drops only the former; everything else keeps the queued change.
+    const error=new Error(data.error || 'Anfrage fehlgeschlagen'); error.status=response.status;
+    if (response.status>=400 && response.status<500 && response.status!==408 && response.status!==429) error.isClientError=true;
+    throw error;
+  }
   return data;
 };
 const post = (url,data) => api(url,{method:'POST',body:JSON.stringify(data)});

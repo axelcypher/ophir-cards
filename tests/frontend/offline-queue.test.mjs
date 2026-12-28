@@ -55,7 +55,7 @@ describe('changes made without a connection', () => {
     });
   });
 
-  test('stay when a proxy answers for a server that is restarting', { todo: 'BUG OC-8: a 502 from the proxy counts as a refusal, so every queued change is thrown away' }, async () => {
+  test('stay when a proxy answers for a server that is restarting', async () => {
     assert.deepEqual((await send([change('a'), change('b')], 'badGateway', 'badGateway')).kept, ['a', 'b']);
   });
 });
