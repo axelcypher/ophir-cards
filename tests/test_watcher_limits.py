@@ -43,9 +43,9 @@ def test_the_headers_of_an_answer_decide_when_to_ask_again(client, post, reddit)
 
 @pytest.mark.parametrize("status, headers, expected", (
     (429, {"x-ratelimit-remaining": "0.0", "x-ratelimit-reset": "300"}, 302),
-    pytest.param(429, {"Retry-After": "600"}, 600, marks=pytest.mark.xfail(strict=True, reason="BUG OC-15: after a refusal without rate limit headers the watcher waits 2 seconds, whatever Retry-After says")),
-    pytest.param(500, {}, 65, marks=pytest.mark.xfail(strict=True, reason="BUG OC-15: after a server error the watcher waits 2 seconds instead of 65")),
-    pytest.param(403, {}, 65, marks=pytest.mark.xfail(strict=True, reason="BUG OC-15: after a 403 the watcher waits 2 seconds instead of 65")),
+    (429, {"Retry-After": "600"}, 600),
+    (500, {}, 65),
+    (403, {}, 65),
 ))
 def test_after_a_refusal_nobody_asks_for_a_while(client, post, reddit, status, headers, expected):
     reddit.pages["/feed"] = (status, headers, b"")

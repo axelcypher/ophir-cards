@@ -68,7 +68,6 @@ def test_deleting_a_manual_card_takes_only_that_card_out_of_everything(admin, cl
     assert left == [] and query("PRAGMA foreign_key_check") == []
 
 
-@pytest.mark.xfail(strict=True, reason="BUG OC-16: a manual card that is some deck's cover cannot be deleted, the admin only reads that it refers to missing data")
 def test_a_manual_card_can_be_deleted_while_a_deck_shows_it_as_its_cover(admin, client):
     made = create(admin).get_json()
     deck = client.post("/api/decks", json={"game_id": "lorcana", "name": "Mit Preis"}).get_json()["id"]

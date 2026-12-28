@@ -83,7 +83,6 @@ def test_an_unavailable_ebay_ends_no_listing(client, synced, monkeypatch):
     assert stored() == before
 
 
-@pytest.mark.xfail(strict=True, reason="BUG OC-17: a listing published while a sync is under way is marked ended by it")
 def test_a_listing_published_during_a_sync_stays_active(client, configured, monkeypatch, tmp_path):
     """The background job reads the lists every half hour; a listing that goes online after its
     list was read is not in it, and has not ended either."""
