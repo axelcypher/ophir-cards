@@ -531,7 +531,8 @@ def import_apply():
 def undo_import(operation_id):
     op = db().execute("SELECT * FROM import_operations WHERE id=? AND user_id=?", (operation_id,user_id())).fetchone()
     if not op or op["undone_at"]: return jsonify({"error":"operation unavailable"}), 404
-    for change in jload(op["changes"],[]):
+    # Backwards: a card on two lines goes back over the quantity in between to the first one.
+    for change in reversed(jload(op["changes"],[])):
         if change.get("kind"):
             undo_restored_item(change)
             continue

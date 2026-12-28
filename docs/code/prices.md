@@ -23,7 +23,7 @@ HTTP endpoints, all `@login_required`:
 | POST | `/api/variants/manual-prices` | `{variant_ids, amount}` or `{variant_ids, remove: true}` for up to 2000 ids (`MANUAL_PRICE_BULK_LIMIT`); unknown ids are skipped. `{changed, amount}`. |
 | GET | `/api/variants/<variant_id>/price-history` | `metric` = `trend` (default) / `low` / `avg30`, `days` = 7..3650 (default 180). `{variant_id, metric, points: [{date, amount, currency}]}`. |
 
-- Manual amount: a number, a comma accepted as decimal point, rounded to 2 places, `0 < amount <= 1_000_000` (`MANUAL_PRICE_LIMIT`). Stored like a feed price: a `marketplace_products` row (`provider_id='manual'`, `external_product_id` = variant id, `match_method='manual'`) plus a change-only `trend` observation in EUR. A second save within the same second updates that row instead of adding one.
+- Manual amount: a number or text read by `config.read_amount` (`4,50`, `4.50`, `1.250,00`), rounded to 2 places, `0 < amount <= 1_000_000` (`MANUAL_PRICE_LIMIT`). Stored like a feed price: a `marketplace_products` row (`provider_id='manual'`, `external_product_id` = variant id, `match_method='manual'`) plus a change-only `trend` observation in EUR. A second save within the same second updates that row instead of adding one.
 - Price history: uses only the provider of the card's current price; rebuilds a stepped daily series from the stored changes (the last change before the window opens it, each price holds until the day before the next change) and extends the last price to the provider's last successful sync (`price_sync_checked`), at most today. Days are cut from the `observed_at` text, not `date()`.
 
 ### price_sync.py
@@ -73,7 +73,7 @@ History compaction (afterwards, own transactions; a failure is logged and does n
 ## Dependencies
 
 - `ophir_cards/web.py` - `app`, `db()`, `login_required` (prices.py).
-- `ophir_cards/config.py` - `ROOT`, `jload`, `now_iso` (prices.py). `price_sync.py` resolves `DATABASE_PATH` itself and imports nothing from the app.
+- `ophir_cards/config.py` - `ROOT`, `jload`, `now_iso`, `read_amount` (prices.py). `price_sync.py` resolves `DATABASE_PATH` itself and imports nothing from the app.
 - `ophir_cards/schema.py` / `ophir_cards/games` - seed `games.price_method`, `game_price_overrides`, `games.cardmarket_game_id`.
 - `providers/lorcana.py` - the variant `priceUrl` Lorcana matching depends on; `providers/one_piece.py` - `releaseProductCode`/`releaseProductReleaseDate` for One Piece EN groups.
 - Cardmarket (downloads.s3.cardmarket.com) - product catalogue and daily price guide, no API key.

@@ -76,7 +76,6 @@ def test_a_list_that_ebay_refuses_changes_nothing(client, configured, synced, mo
     assert stored() == before
 
 
-@pytest.mark.xfail(strict=True, reason="BUG OC-5: a 503 page that parses as XML counts as an empty answer, every active listing is marked ended and its price leaves the sheet")
 def test_an_unavailable_ebay_ends_no_listing(client, synced, monkeypatch):
     before = stored()
     answer(monkeypatch, "GetMyeBaySelling", UNAVAILABLE)
@@ -174,7 +173,6 @@ def test_a_sale_is_booked_only_once_when_its_booking_broke_off(client, configure
         assert (copies(1), query("SELECT status,money_in FROM deals")) == (1, [{"status": "done", "money_in": 9.0}])
 
 
-@pytest.mark.xfail(strict=True, reason="BUG OC-7: after a restore on a new server the first eBay sync books the sales of the last 60 days a second time")
 def test_a_sale_that_came_back_with_the_backup_is_not_booked_again(client, admin, configured):
     """The backup holds the finished deal, and the collection without the sold copy. The account
     it is restored into connects the same eBay account."""
@@ -187,3 +185,8 @@ def test_a_sale_that_came_back_with_the_backup_is_not_booked_again(client, admin
     connect(2)
     admin.post("/api/ebay/listings/sync")
     assert (copies(2), len(admin.get("/api/deals").get_json()["deals"])) == (2, 1)
+    # A second copy the same buyer took in the same order is a sale of its own.
+    configured.selling["SoldList"] = sales(*(sold("111", "Ember PL8", "9.00", 1, transaction, "buyer-a", sku=f"DL-{EMBER8}") for transaction in ("t-1", "t-2")))
+    for _ in range(2):
+        admin.post("/api/ebay/listings/sync")
+        assert (copies(2), len(admin.get("/api/deals").get_json()["deals"])) == (1, 2)

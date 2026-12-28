@@ -54,7 +54,7 @@ Games are matched by name; items of an unknown game are skipped.
 ### Undo (`import_operations.changes`)
 
 - `changes` is a JSON list. Collection steps: `{variant_id, condition, is_graded, grade_label, before, after, notes_before, price_override_before, last_added_at_before}` (text imports record fewer keys). Item steps have a `kind`: `deck_created`, `deck_replaced`, `watchlist_created`, `watchlist_entry_added`, `watchlist_entry_updated`, `sheet_created`, `sheet_replaced`, `deal_created`.
-- Undo sets every touched collection row back to its `before` quantity (deletes it when `before` was 0) and restores notes, price override and `last_added_at` where recorded; replaced decks and sheets get their old cards (and deck cover) back; created decks, sheets, deals and non-default watchlists are deleted. Every statement is scoped to the user. Then `undone_at` is set.
+- Undo goes through the changes backwards and sets every touched collection row back to its `before` quantity (deletes it when `before` was 0) and restores notes, price override and `last_added_at` where recorded; replaced decks and sheets get their old cards (and deck cover) back; created decks, sheets, deals and non-default watchlists are deleted. Every statement is scoped to the user. Then `undone_at` is set.
 - Undo writes absolute values: changes made to the same rows after the import are overwritten.
 - `catalog_sync.py` rewrites variant ids inside stored `changes` when it remaps variants, so older operations stay undoable.
 

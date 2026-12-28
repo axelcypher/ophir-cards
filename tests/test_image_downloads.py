@@ -100,7 +100,6 @@ def test_what_is_no_picture_is_not_kept(client, source, scan, page):
     assert shown(client) == (630, 880)
 
 
-@pytest.mark.xfail(strict=True, reason="BUG OC-13: a download that breaks off half way is kept as the card's picture for good")
 def test_a_download_that_breaks_off_is_not_kept(client, source, scan):
     source.pages["/scan.jpg"] = (200, {"Content-Type": "image/jpeg", "Content-Length": len(scan)}, scan[:len(scan) // 3])
     assert shown(client) != "broken"
@@ -109,7 +108,6 @@ def test_a_download_that_breaks_off_is_not_kept(client, source, scan):
     assert shown(client) == (630, 880)
 
 
-@pytest.mark.xfail(strict=True, reason="BUG OC-13: a picture of more than 5 MB is cut off at 5,000,000 bytes and kept that way")
 def test_a_large_picture_is_whole_or_not_there(client, source, scan):
     buffer = io.BytesIO()
     Image.new("RGB", (1400, 1300), "#336699").save(buffer, "PNG", compress_level=0)
