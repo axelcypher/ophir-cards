@@ -77,6 +77,20 @@ describe('app in the browser', { skip }, () => {
     noProblems();
   });
 
+  test('a card that fails to load says so, but not over the card opened after it', async () => {
+    await page.evaluate(`(window.realFetch=fetch,window.fetch=(url,...rest)=>String(url?.url||url).endsWith('/api/cards/broken')?new Promise(resolve=>{window.failCard=()=>resolve(new Response('{"error":"Serverfehler"}',{status:500,headers:{'Content-Type':'application/json'}}))}):realFetch(url,...rest),1)`);
+    try {
+      await page.evaluate(`(openCard('broken','broken'),failCard(),1)`);
+      await page.waitFor(`document.querySelector('#card-dialog [data-load-retry]')`, { message: 'the error to be shown' });
+      await page.evaluate(`(document.querySelector('#card-dialog [data-load-close]').click(),1)`);
+      assert.ok(await page.evaluate(`document.querySelector('#card-modal').classList.contains('hidden')`));
+      await page.evaluate(`(openCard('broken','broken'),openCard('vcard-card-ember8',${JSON.stringify(EMBER8)}))`);
+      await page.evaluate(`(failCard(),new Promise(done=>setTimeout(done,50)))`);
+      assert.ok(await page.evaluate(`Boolean(document.querySelector('#card-dialog [data-tab]'))&&!document.querySelector('[data-load-retry]')`));
+    } finally { await page.evaluate(`(window.fetch=realFetch,closeOverlay('card-modal'),1)`); }
+    noProblems();
+  });
+
   test('the edit switch fits into the collapsed sidebar and still works there', async () => {
     // Regression: in the collapsed sidebar the whole panel was shown and spilled over the page.
     const measure = () => page.evaluate(`(()=>{const rail=document.querySelector('.sidebar').getBoundingClientRect(),panel=document.querySelector('#edit-panel').getBoundingClientRect();

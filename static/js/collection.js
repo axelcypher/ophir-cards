@@ -86,7 +86,11 @@ function scheduleRefresh(delayMs=900){
     if(quantityChains.size){scheduleRefresh(delayMs);return}
     if(state.statsUrl)await refreshStats();
     else await refreshCurrentView();
-    if(state.modalCard&&!quantityChains.size) await openCard(state.modalCard.id,state.modalVariant?.id,true);
+    if(!state.modalCard||quantityChains.size)return;
+    // The user is already on the way to another card, or is filling in a field; the counts in the
+    // dialog are patched in place, so nothing is missing. (0: the caller wants the dialog redrawn.)
+    if((cardLoading&&cardLoading!==state.modalVariant?.id)||(delayMs&&cardDialogInUse()))return;
+    await openCard(state.modalCard.id,state.modalVariant?.id,true);
   },delayMs);
 }
 async function refreshStats(){

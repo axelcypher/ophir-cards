@@ -1,6 +1,15 @@
 // The card dialog.
 
+// Only the card asked for last is drawn: a reload still on its way must not bring the previous one back.
+let cardRequest=0,cardLoading=null; // cardLoading: the variant being fetched
+
 async function openCard(identityId,variantId,refresh=false){
+  const request=++cardRequest;cardLoading=variantId;
+  try{await loadCard(identityId,variantId,refresh,()=>request!==cardRequest)}
+  finally{if(request===cardRequest)cardLoading=null}
+}
+
+async function loadCard(identityId,variantId,refresh,outdated){
   if(!refresh){openOverlay('card-modal');advancedPanelExpanded=false}
   $('#card-dialog').innerHTML='<div class="page-loader"><span></span><p>Kartendetails werden geladen …</p></div>';
   // The lists of the game on screen are asked for alongside the card -- nearly always its game;
@@ -11,14 +20,17 @@ async function openCard(identityId,variantId,refresh=false){
     card=await api(`/api/cards/${identityId}`);variant=card.variants.find(v=>v.id===variantId)||card.variants[0];
     watchlists=variant.game_id===guessedGame?await listsOfGuess:await api(`/api/watchlists?game_id=${variant.game_id}`);
   }catch(error){
-    if(!error.isAuthError)paintLoadError($('#card-dialog'),error,()=>openCard(identityId,variantId,true),()=>closeOverlay('card-modal'));
+    if(!error.isAuthError&&!outdated())paintLoadError($('#card-dialog'),error,()=>openCard(identityId,variantId,true),()=>closeOverlay('card-modal'));
     return;
   }
   // Closed while it was loading (a background refresh can still be on its way): there is nothing
   // to draw into, and keeping the card as "open" would mislead everything that checks for it.
-  if($('#card-modal').classList.contains('hidden'))return;
+  if(outdated()||$('#card-modal').classList.contains('hidden'))return;
   state.modalCard=card; state.modalVariant=variant; state.activeWatchlists=watchlists; renderCardModal();
 }
+
+// Something typed into the dialog and not saved yet, or a field about to be typed in.
+const cardDialogInUse=()=>$$('input:not([type="checkbox"]):not([type="radio"]),textarea',$('#card-dialog')).some(field=>field===document.activeElement||field.value!==field.defaultValue);
 
 let modalVariantSwitching=false;
 
