@@ -16,7 +16,8 @@ UNAVAILABLE = Response(503, content=b"<html><body><b>Http/1.1 Service Unavailabl
 class Shop(FakeEbay):
     """Remembers what is on sale, as eBay does: a listing is online from the moment the request
     arrives, whether or not the answer makes it back. It shows up in the account's active listings,
-    and a request that repeats an item's <UUID> does not list it again."""
+    and a request that repeats an item's <UUID> does not list it again but is told which one has it
+    (error 488, as in eBay's KB 1462)."""
 
     def __init__(self):
         super().__init__()
@@ -26,7 +27,8 @@ class Shop(FakeEbay):
         if kwargs.get("headers", {}).get("X-EBAY-API-CALL-NAME") == "AddFixedPriceItem":
             item = kwargs["data"].decode()
             field = lambda name: (re.search(rf"<{name}\b[^>]*>([^<]*)</{name}>", item) or [None, ""])[1]
-            if not field("UUID") or field("UUID") not in self.uuids:
+            repeated = field("UUID") and field("UUID") in self.uuids
+            if not repeated:
                 self.uuids.add(field("UUID"))
                 self.online.append((field("SKU"), field("StartPrice"), field("Quantity")))
                 self.selling["ActiveList"] = f"<ActiveList><ItemArray>{item_xml('555000111222', 'Ember', field('StartPrice'), field('Quantity'), sku=field('SKU'))}</ItemArray></ActiveList>"
@@ -36,6 +38,12 @@ class Shop(FakeEbay):
             if self.lost_answers:
                 self.lost_answers -= 1
                 raise requests.ReadTimeout("read timed out")
+            if repeated:
+                self.calls.append((method, url, kwargs))
+                return Response(content=b"<AddFixedPriceItemResponse><Ack>Failure</Ack><Errors><ShortMessage>Duplicate UUID used.</ShortMessage>"
+                                        b"<LongMessage>The specified UUID has already been used; ListedByRequestAppId=1, item ID=555000111222.</LongMessage>"
+                                        b"<ErrorCode>488</ErrorCode><SeverityCode>Error</SeverityCode><ErrorParameters ParamID='0'><Value>1</Value></ErrorParameters>"
+                                        b"<ErrorParameters ParamID='1'><Value>555000111222</Value></ErrorParameters></Errors></AddFixedPriceItemResponse>")
         return super().__call__(method, url, **kwargs)
 
 
@@ -164,22 +172,42 @@ def test_an_unavailable_ebay_is_no_published_listing(client, shop, draft, monkey
     assert query("SELECT * FROM ebay_listings") == []
 
 
-@pytest.mark.xfail(strict=True, reason="BUG OC-4: when eBay lists the card but the answer is lost, sending the draft again puts it online twice")
 def test_a_lost_answer_does_not_lead_to_a_second_listing(client, shop, draft):
     """The request timed out after eBay had carried it out; the draft says "failed", so the user
     presses the button again."""
     shop.lost_answers = 1
     client.post(f"{draft}/publish")
-    client.post(f"{draft}/publish")
+    assert query("SELECT status FROM ebay_drafts") == [{"status": "failed"}]
+    again = client.post(f"{draft}/publish")
     assert len(shop.online) == 1, "one card, one listing"
+    assert again.status_code == 200 and again.get_json()["already_listed"] and again.get_json()["item_id"] == "555000111222"
+    assert query("SELECT status,item_id,error FROM ebay_drafts") == [{"status": "published", "item_id": "555000111222", "error": ""}]
+    assert query("SELECT item_id,variant_id,status FROM ebay_listings") == [{"item_id": "555000111222", "variant_id": EMBER8, "status": "active"}]
 
 
-@pytest.mark.xfail(strict=True, reason="BUG OC-4: a second request while the first is still waiting for eBay lists the card a second time")
 def test_publishing_twice_at_the_same_time_lists_the_card_once(client, shop, draft):
     """Two devices, or a second tab, while eBay takes its time over the first request."""
     shop.meanwhile = lambda: login().post(f"{draft}/publish")
     client.post(f"{draft}/publish")
     assert len(shop.online) == 1
+    assert query("SELECT status,item_id FROM ebay_drafts") == [{"status": "published", "item_id": "555000111222"}]
+
+
+def test_a_lost_answer_does_not_take_back_what_another_device_published(client, shop, draft):
+    shop.meanwhile, shop.lost_answers = lambda: login().post(f"{draft}/publish"), 0
+    first = shop.meanwhile
+    def second_goes_through_then_the_first_is_lost():
+        first()
+        shop.lost_answers = 1
+    shop.meanwhile = second_goes_through_then_the_first_is_lost
+    assert client.post(f"{draft}/publish").status_code == 502
+    assert query("SELECT status,error FROM ebay_drafts") == [{"status": "published", "error": ""}]
+
+
+def test_every_draft_has_a_mark_of_its_own_that_stays_the_same():
+    mark, draft = ophir_cards.ebay.listing_uuid, {"id": 1, "user_id": 1, "variant_id": EMBER8, "created_at": "2026-01-01T00:00:00+00:00"}
+    assert mark(draft) == mark(dict(draft)) and re.fullmatch(r"[0-9A-F]{32}", mark(draft))
+    assert len({mark(draft), mark({**draft, "id": 2}), mark({**draft, "created_at": "2026-01-02T00:00:00+00:00"})}) == 3
 
 
 REFUSED = Response(content=b"<ReviseFixedPriceItemResponse><Ack>Failure</Ack><Errors><SeverityCode>Error</SeverityCode><LongMessage>You cannot revise this item.</LongMessage></Errors></ReviseFixedPriceItemResponse>")

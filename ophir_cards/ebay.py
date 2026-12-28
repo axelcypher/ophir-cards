@@ -31,6 +31,7 @@ import re
 import secrets
 import statistics
 import time
+import uuid
 import xml.etree.ElementTree as ET
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
@@ -168,6 +169,14 @@ class EbayError(Exception):
     def __init__(self, message, status=400):
         super().__init__(message)
         self.status = status
+
+
+class AlreadyListed(EbayError):
+    """eBay already has a listing made with the same <UUID> (error 488); `item_id` is that listing."""
+
+    def __init__(self, message, item_id):
+        super().__init__(message, 502)
+        self.item_id = item_id
 
 
 def http(method, url, **kwargs):
@@ -367,6 +376,13 @@ def trading_call(connection, uid, call, body):
     for error in root.findall("Errors"):
         message = text(error, "LongMessage") or text(error, "ShortMessage") or text(error, "ErrorCode")
         (warnings if text(error, "SeverityCode") == "Warning" else errors).append(message)
+    duplicate = next((error for error in root.findall("Errors") if text(error, "ErrorCode") == "488"), None)
+    if duplicate is not None:
+        named = re.search(r"item ID\s*=\s*(\d{9,})", text(duplicate, "LongMessage"), re.I)
+        parameters = (text(parameter, "Value") for parameter in duplicate.findall("ErrorParameters"))
+        item_id = named.group(1) if named else next((value for value in parameters if re.fullmatch(r"\d{9,}", value)), "")
+        if item_id:
+            raise AlreadyListed("eBay: " + "; ".join(dict.fromkeys(errors)), item_id)
     if text(root, "Ack") == "Failure" or errors:
         raise EbayError("eBay: " + ("; ".join(dict.fromkeys(errors)) or "Anfrage abgelehnt."), 502)
     # An error page may parse as XML, too; only what eBay acknowledged was carried out.
@@ -986,8 +1002,15 @@ def ebay_draft(draft_id):
     return jsonify(draft_rows(db(), user_id(), "AND d.id=?", (draft_id,))[0])
 
 
-def item_xml(connection, uid, draft, preset, pictures=()):
-    """The <Item> of AddFixedPriceItem / VerifyAddFixedPriceItem for a draft."""
+def listing_uuid(draft):
+    """The <UUID> a draft goes out with, the same at every try: eBay lists it once, however often it
+    is sent. Made of what tells the draft from any other, also from one with the same id on another
+    server."""
+    return uuid.uuid5(uuid.NAMESPACE_URL, f'ophir-cards/{draft["user_id"]}/{draft["id"]}/{draft["variant_id"]}/{draft["created_at"]}').hex.upper()
+
+
+def item_xml(connection, uid, draft, preset, pictures=(), listing_id=""):
+    """The <Item> of AddFixedPriceItem / VerifyAddFixedPriceItem for a draft; `listing_id`: its <UUID>."""
     config = ebay_config(connection)
     site = marketplace(config)
     problems = []
@@ -1010,6 +1033,7 @@ def item_xml(connection, uid, draft, preset, pictures=()):
                       for name, value in jload(draft["aspects"], []))
     sku = f'DL-{draft["variant_id"]}'
     return f"""<Item>
+{f"<UUID>{listing_id}</UUID>" if listing_id else ""}
 <Title>{xml_escape(draft["title"])}</Title>
 <Description><![CDATA[{description.replace("]]>", "]]&gt;")}]]></Description>
 <PrimaryCategory><CategoryID>{xml_escape(preset["category_id"])}</CategoryID></PrimaryCategory>
@@ -1145,16 +1169,21 @@ def publish_ebay_draft(draft_id):
         item_xml(db(), uid, draft, preset)   # cheap checks first: no picture upload for a draft that cannot go out
         user_token(db(), uid)
         pictures = listing_pictures(db(), uid, draft["variant_id"], upload_card_picture)
-        root, warnings = trading_call(db(), uid, "AddFixedPriceItem", item_xml(db(), uid, draft, preset, pictures))
+        root, warnings = trading_call(db(), uid, "AddFixedPriceItem", item_xml(db(), uid, draft, preset, pictures, listing_uuid(draft)))
+        item_id, fees, already_listed = text(root, "ItemID"), listing_fees(root), False
+    except AlreadyListed as listed:
+        # An earlier try went through, only its answer was lost (or another device was faster).
+        item_id, fees, already_listed = listed.item_id, draft["fees"], True
+        warnings = ["Das Angebot stand schon bei eBay, es wurde kein zweites eingestellt. Danach geänderte Angaben stehen dort nicht."]
     except EbayError as error:
-        db().execute("UPDATE ebay_drafts SET status='failed',error=?,updated_at=? WHERE id=?", (str(error), now_iso(), draft_id))
+        # Not over a "published" that another request has written meanwhile.
+        db().execute("UPDATE ebay_drafts SET status='failed',error=?,updated_at=? WHERE id=? AND status!='published'", (str(error), now_iso(), draft_id))
         db().commit()
         raise
-    item_id = text(root, "ItemID")
     stamp = now_iso()
     config = ebay_config(db())
     db().execute("UPDATE ebay_drafts SET status='published',item_id=?,error='',fees=?,published_at=?,updated_at=? WHERE id=?",
-                 (item_id, listing_fees(root), stamp, stamp, draft_id))
+                 (item_id, fees, stamp, stamp, draft_id))
     db().execute(
         """INSERT INTO ebay_listings(user_id,item_id,variant_id,title,sku,price,currency,quantity,status,url,image_url,started_at,synced_at)
            VALUES(?,?,?,?,?,?,?,?,'active',?,?,?,?) ON CONFLICT(user_id,item_id) DO UPDATE SET variant_id=excluded.variant_id""",
@@ -1162,7 +1191,8 @@ def publish_ebay_draft(draft_id):
          draft["quantity"], f'https://{marketplace(config)["domain"]}/itm/{item_id}', pictures[0], stamp, stamp),
     )
     db().commit()
-    return jsonify({"published": True, "item_id": item_id, "url": f'https://{marketplace(config)["domain"]}/itm/{item_id}', "warnings": warnings})
+    return jsonify({"published": True, "item_id": item_id, "url": f'https://{marketplace(config)["domain"]}/itm/{item_id}', "warnings": warnings,
+                    "already_listed": already_listed})
 
 
 # ---- Revising listings with the preset ----------------------------------------------------------
