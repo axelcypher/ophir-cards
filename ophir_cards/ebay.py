@@ -1433,11 +1433,16 @@ def deals_from_sales(connection, uid):
     one is linked. Returns how many deals were made."""
     from .deals import book_done, log_event, set_card, touch_sheets
 
+    # Read and booked under one write lock: a sync by hand and the background run at the same moment
+    # would else both find the same sale without a deal. The caller may hold the lock already.
+    if not connection.in_transaction:
+        connection.execute("BEGIN IMMEDIATE")
     sales = connection.execute(
         """SELECT sa.*,l.variant_id,l.url,v.game_id FROM ebay_sales sa
              JOIN ebay_listings l ON l.user_id=sa.user_id AND l.item_id=sa.item_id JOIN variants v ON v.id=l.variant_id
            WHERE sa.user_id=? AND sa.deal_id IS NULL ORDER BY sa.sold_at,sa.id""", (uid,)).fetchall()
     if not sales:
+        connection.commit()
         return 0
     made = 0
     with on_connection(connection):
