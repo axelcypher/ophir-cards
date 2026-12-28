@@ -76,7 +76,6 @@ def test_a_list_that_ebay_refuses_changes_nothing(client, configured, synced, mo
     assert stored() == before
 
 
-@pytest.mark.xfail(strict=True, reason="BUG OC-5: a 503 page that parses as XML counts as an empty answer, every active listing is marked ended and its price leaves the sheet")
 def test_an_unavailable_ebay_ends_no_listing(client, synced, monkeypatch):
     before = stored()
     answer(monkeypatch, "GetMyeBaySelling", UNAVAILABLE)

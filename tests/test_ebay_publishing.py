@@ -157,7 +157,6 @@ def test_without_its_picture_a_card_is_not_listed(client, shop, draft, monkeypat
     assert shop.online == [] and query("SELECT status FROM ebay_drafts") == [{"status": "failed"}]
 
 
-@pytest.mark.xfail(strict=True, reason="BUG OC-5: a 503 page that parses as XML counts as success, the draft is marked published without a listing")
 def test_an_unavailable_ebay_is_no_published_listing(client, shop, draft, monkeypatch):
     answer(monkeypatch, "AddFixedPriceItem", UNAVAILABLE)
     assert client.post(f"{draft}/publish").status_code == 502
@@ -188,7 +187,7 @@ REFUSED = Response(content=b"<ReviseFixedPriceItemResponse><Ack>Failure</Ack><Er
 
 @pytest.mark.parametrize("response", (
     REFUSED, requests.ReadTimeout("read timed out"),
-    pytest.param(UNAVAILABLE, marks=pytest.mark.xfail(strict=True, reason="BUG OC-5: a 503 page that parses as XML counts as success, the change is shown as made")),
+    UNAVAILABLE,
 ), ids=("refused", "timeout", "503"))
 def test_a_change_that_did_not_reach_ebay_is_not_shown_as_made(client, shop, monkeypatch, response):
     connect()

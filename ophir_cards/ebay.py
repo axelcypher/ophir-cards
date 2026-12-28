@@ -369,6 +369,9 @@ def trading_call(connection, uid, call, body):
         (warnings if text(error, "SeverityCode") == "Warning" else errors).append(message)
     if text(root, "Ack") == "Failure" or errors:
         raise EbayError("eBay: " + ("; ".join(dict.fromkeys(errors)) or "Anfrage abgelehnt."), 502)
+    # An error page may parse as XML, too; only what eBay acknowledged was carried out.
+    if response.status_code != 200 or not text(root, "Ack"):
+        raise EbayError(f"eBay hat unverständlich geantwortet (HTTP {response.status_code}).", 502)
     return root, warnings
 
 
