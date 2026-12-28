@@ -134,6 +134,17 @@ async function reRenderPreservingFocus(selector,renderFn){
   }
 }
 
+// In place of a loader whose request failed: what went wrong and a way out.
+function paintLoadError(box,error,retry,close){
+  box.innerHTML=`<div class="empty-state"><b>Das hat nicht geklappt</b><span>${escapeHtml(error.message)}</span><p><button type="button" class="primary-button" data-load-retry>Erneut versuchen</button>${close?' <button type="button" class="secondary-button" data-load-close>Schließen</button>':''}</p></div>`;
+  $('[data-load-retry]',box).onclick=retry;
+  if(close)$('[data-load-close]',box).onclick=close;
+}
+// Whatever nobody caught, most of all a click whose request failed, is at least said.
+addEventListener('unhandledrejection',event=>{
+  if(event.reason instanceof Error&&!event.reason.isAuthError)toast(event.reason.message,null,null,'unhandled');
+});
+
 function toast(message, actionLabel, action, key) {
   // A keyed toast replaces its predecessor: five quick "+1" clicks leave one message, not five.
   if(key)$$('.toast',$('#toast-stack')).filter(old=>old.dataset.key===key).forEach(old=>old.remove());
@@ -212,6 +223,7 @@ function setActiveGame(gameId, persist=true) {
 let renderGeneration=0;
 function renderGuard(){const mine=++renderGeneration;return ()=>mine!==renderGeneration}
 
+let routeVisit=0;
 function routeTo(route, data) {
   renderGeneration++;deckRenderToken++;
   hideDeckImagePreview();closeDeckAddPopup();setDeckCatalogOpen(false);clearTimeout(state.homeBannerTimer);
@@ -220,16 +232,14 @@ function routeTo(route, data) {
   if(route!=='collection'){state.collectionSelection.clear();state.collectionSelectionMode=false}
   state.statsUrl=null;state.statsItems=null;tileFeed?.observer?.disconnect();tileFeed=null;
   state.route=route; document.body.dataset.route=route; setNav(route); window.scrollTo({top:0,behavior:'smooth'});
-  if(route==='dashboard') renderDashboard();
-  if(route==='game') renderGame(data || state.game?.id);
-  if(route==='game-cards') renderAllCards(data || state.game?.id);
-  if(route==='set') renderSet(data || state.set?.id);
-  if(route==='collection') renderCollection();
-  if(route==='watchlist') renderWatchlist();
-  if(route==='decks') renderDeckbuilder();
-  if(route==='sheets') renderSheets();
-  if(route==='settings') renderSettings();
-  if(route==='admin') renderAdmin();
+  const visit=++routeVisit;
+  const render={dashboard:renderDashboard,game:()=>renderGame(data || state.game?.id),'game-cards':()=>renderAllCards(data || state.game?.id),
+    set:()=>renderSet(data || state.set?.id),collection:()=>renderCollection(),watchlist:()=>renderWatchlist(),decks:()=>renderDeckbuilder(),
+    sheets:renderSheets,settings:renderSettings,admin:renderAdmin}[route];
+  Promise.resolve(render?.()).catch(error=>{
+    if(visit!==routeVisit||error.isAuthError)return;
+    if($('.page-loader',content))paintLoadError(content,error,()=>routeTo(route,data));else throw error;
+  });
 }
 
 function initials(name){return name.split(/\s+/).map(x=>x[0]).slice(0,2).join('').toUpperCase()}
