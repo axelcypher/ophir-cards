@@ -237,3 +237,17 @@ def test_the_inlined_glass_plate_follows_its_file(tmp_path, monkeypatch):
     assert ophir_cards.pages.glass_plate_inline_markup() == '\n<g id="glass_side" fill="#fff"/>'
     (tmp_path / "glass-plate.svg").unlink()
     assert ophir_cards.pages.glass_plate_inline_markup() == ""
+
+
+def test_a_missing_set_logo_is_looked_for_once_a_day_and_never_for_visitors(client, tmp_path, monkeypatch):
+    lookups = []
+    monkeypatch.setattr(ophir_cards.assets, "IMAGE_CACHE", tmp_path)
+    monkeypatch.setattr(ophir_cards.assets, "remote_set_visual", lambda set_row: lookups.append(set_row["id"]))
+    client.put("/api/account/public-profile", json={"enabled": True, "slug": "alex", "games": ["vcard"]})
+    visitor = ophir_cards.app.test_client()
+    for _ in range(3):
+        assert visitor.get("/u/alex/set-logo/vcard-test").headers["X-Logo-Source"] == "set-wordmark-fallback"
+    assert lookups == []
+    for _ in range(3):
+        assert client.get("/set-logo/vcard-test").headers["X-Logo-Source"] == "set-wordmark-fallback"
+    assert lookups == ["vcard-test"]

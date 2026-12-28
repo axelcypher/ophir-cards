@@ -198,7 +198,7 @@ def public_card_art(slug, variant_id):
 def public_set_logo(slug, set_id):
     from .assets import set_logo
     row = db().execute("SELECT game_id FROM sets WHERE id=?", (set_id,)).fetchone()
-    return shared_image(slug, row["game_id"] if row else "", set_logo, set_id)
+    return shared_image(slug, row["game_id"] if row else "", set_logo, set_id, False)
 
 
 @app.get("/u/<slug>/game-logo/<game_id>")
