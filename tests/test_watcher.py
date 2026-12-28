@@ -378,3 +378,12 @@ def test_a_community_is_read_without_holding_the_database(client, sheet, reddit,
         connection.close()
     assert free == [True]
     assert query("SELECT last_error FROM community_feeds WHERE name='vcardtrades'") == [{"last_error": ""}]
+
+
+def test_done_for_one_game_leaves_the_others_new(client):
+    for game, number in (("vcard", 1), ("lorcana", 2)):
+        sheet_id = client.post("/api/trade-sheets", json={"game_id": game, "name": game, "kind": "WTS"}).get_json()["id"]
+        query("INSERT INTO inbox_items(user_id,sheet_id,kind,external_id,created_at) VALUES(1,?,'post',?,'2026-12-01')", (sheet_id, f"t3_{number}"))
+    assert client.post("/api/inbox/done", json={"game_id": "vcard"}).get_json()["new"] == 1
+    assert [item["game_id"] for item in inbox(client)["items"]] == ["lorcana"]
+    assert client.post("/api/inbox/done", json={}).get_json()["new"] == 0

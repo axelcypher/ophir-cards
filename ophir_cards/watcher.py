@@ -654,10 +654,15 @@ def update_inbox_item(item_id):
 @app.post("/api/inbox/done")
 @login_required
 def finish_inbox():
-    """Marks everything new as dealt with -- of one post when `post_id` is given."""
-    post_id = (request.get_json(silent=True) or {}).get("post_id")
+    """Marks everything new as dealt with -- of one post when `post_id` is given, of one game when
+    `game_id` is."""
+    payload = request.get_json(silent=True) or {}
+    post_id, game_id = payload.get("post_id"), payload.get("game_id")
     if post_id:
         db().execute(f"UPDATE inbox_items SET state='done' WHERE user_id=? AND state='new' AND post_id IN ({SAME_POST})", (user_id(), post_id))
+    elif game_id:
+        db().execute("UPDATE inbox_items SET state='done' WHERE user_id=? AND state='new' AND sheet_id IN (SELECT id FROM trade_sheets WHERE game_id=?)",
+                     (user_id(), game_id))
     else:
         db().execute("UPDATE inbox_items SET state='done' WHERE user_id=? AND state='new'", (user_id(),))
     db().commit()

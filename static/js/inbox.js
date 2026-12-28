@@ -58,7 +58,7 @@ async function renderInbox(){
   });
   $$('[data-inbox-deal]',box).forEach(button=>button.onclick=()=>dealFromInbox(data.items.find(item=>item.id===Number(button.dataset.inboxDeal))));
   $$('[data-inbox-sheet]',box).forEach(button=>button.onclick=()=>{state.sheetId=Number(button.dataset.inboxSheet);renderSheets()});
-  $('#inbox-all-done').onclick=async()=>{try{await post('/api/inbox/done',{});renderInbox()}catch(error){toast(error.message)}};
+  $('#inbox-all-done').onclick=async()=>{try{await post('/api/inbox/done',{game_id:state.activeGameId});renderInbox()}catch(error){toast(error.message)}};
 }
 
 // The posts a sheet was published as, in the sheet editor.
