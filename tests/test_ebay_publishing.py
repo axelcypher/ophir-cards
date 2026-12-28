@@ -132,7 +132,6 @@ def test_the_market_price_is_scaled_rounded_and_kept_above_the_minimum(client, m
     assert query("SELECT price FROM ebay_drafts")[0]["price"] == price
 
 
-@pytest.mark.xfail(strict=True, reason="BUG OC-14: a price that already ends in ,49 is rounded up by another half euro")
 @pytest.mark.parametrize("market", (2.49, 3.49))
 def test_a_price_that_ends_in_49_already_is_not_rounded_up(client, market):
     observe(TIDE8, "cardmarket", market, "2026-09-01T06:00:00+00:00")

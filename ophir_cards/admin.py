@@ -453,6 +453,7 @@ def admin_delete_manual_card(game_id, identity_id):
     variant_filter = "variant_id IN (SELECT v.id FROM variants v JOIN printings p ON p.id=v.printing_id WHERE p.identity_id=?)"
     for table in ("collection_entries", "deck_cards", "watchlist_entries", "named_watchlist_entries", "trade_sheet_cards", "marketplace_products", "price_observations", "ebay_tracked_items", "ebay_drafts"):
         db().execute(f"DELETE FROM {table} WHERE {variant_filter}", (identity_id,))
+    db().execute(f"UPDATE decks SET cover_variant_id=NULL WHERE cover_{variant_filter}", (identity_id,))
     db().execute("DELETE FROM variants WHERE printing_id IN (SELECT id FROM printings WHERE identity_id=?)", (identity_id,))
     db().execute("DELETE FROM printings WHERE identity_id=?", (identity_id,))
     db().execute("DELETE FROM card_identities WHERE id=?", (identity_id,))
