@@ -179,7 +179,7 @@ def collection_browser():
         if q and not query_matches_row(q,r):continue
         r.update({"variants":[dict(r)],"variant_count":1,"owned_variants":1})
         cards.append(r)
-    sorters={"number":lambda c:[int(x) if x.isdigit() else x for x in re.split(r"(\d+)",c["collector_number"])],"name":lambda c:c["canonical_name"],"set":lambda c:(c["release_date"],c["collector_number"]),"rarity":lambda c:(rarity_rank(game_id,c["rarity"]),c["collector_number"]),"value":lambda c:-c["value"],"quantity":lambda c:-c["quantity"]}
+    sorters={"number":lambda c:[int(x) if x.isdigit() else x for x in re.split(r"(\d+)",c["collector_number"])],"name":lambda c:c["canonical_name"],"set":lambda c:(c["release_date"] or "",c["collector_number"]),"rarity":lambda c:(rarity_rank(game_id,c["rarity"]),c["collector_number"]),"value":lambda c:-c["value"],"quantity":lambda c:-c["quantity"]}
     cards.sort(key=sorters.get(sort,sorters["number"]))
     sets=[dict(r) for r in db().execute("SELECT id,code,name FROM sets WHERE game_id=? ORDER BY release_date DESC",(game_id,))]
     stats={"variants":len(cards),"copies":sum(c["quantity"] for c in cards),"value":round(sum((c["value"] or 0) for c in cards),2)}
