@@ -1,6 +1,21 @@
 // Dashboard: totals, banner, recent additions.
 
 function renderDashboard(){
+  paintDashboard();
+  refreshDashboardNumbers();
+}
+
+// The numbers come from state.boot, which is as old as the last page load. They are on screen at
+// once and are drawn again when the server knows newer ones -- only they, the reel keeps running.
+async function refreshDashboardNumbers(){
+  let games;
+  try{({games}=await api('/api/bootstrap'))}catch{return}
+  if(serverUnreachable||JSON.stringify(games)===JSON.stringify(state.boot.games))return; // an answer from the offline store is not newer
+  state.boot.games=games;state.game=games.find(game=>game.id===state.activeGameId)||games[0];
+  if(state.route==='dashboard')paintDashboard(true);
+}
+
+function paintDashboard(numbersOnly=false){
   const games=state.boot.games;
   const activeGame=games.find(game=>game.id===state.activeGameId)||games[0];
   const totalValue=activeGame?.value||0,copies=activeGame?.copies||0,unique=activeGame?.unique_cards||0;
@@ -9,7 +24,7 @@ function renderDashboard(){
     {label:'Karten',value:copies},
     {label:'Varianten',value:unique},
   ],{className:'dashboard-summary',columns:3,mobileColumns:3});
-  content.innerHTML=`<div class="dashboard-shell">
+  const html=`<div class="dashboard-shell">
     <section class="dashboard-hero">
       <div class="hero-top">
         <div class="hero-copy"><h1>Willkommen zurück, ${escapeHtml(state.boot.user.display_name.split(' ')[0])}.</h1><p>Deine Sammlung wächst. Hier siehst du ihren aktuellen Stand über alle Spiele hinweg.</p></div>
@@ -42,8 +57,13 @@ function renderDashboard(){
       </button>`).join('')}</section>
     <button type="button" class="dashboard-account-button" data-dashboard-route="settings">Einstellungen</button>
   </div>`;
+  if(numbersOnly){
+    const fresh=document.createElement('template');fresh.innerHTML=html;
+    for(const part of ['.dashboard-summary','.dashboard-quick-nav','.game-grid'])$(part,content)?.replaceWith($(part,fresh.content));
+  }else content.innerHTML=html;
   $$('[data-game]',content).forEach(el=>el.onclick=()=>{setActiveGame(el.dataset.game);routeTo('game',el.dataset.game)});
   $$('[data-dashboard-route]',content).forEach(el=>el.onclick=()=>{const route=el.dataset.dashboardRoute;routeTo(route,route==='game'?state.activeGameId:undefined)});
+  if(numbersOnly)return;
   const bannerTrack=$('#home-banner-track');
   bannerTrack.addEventListener('click',e=>{const card=e.target.closest('.banner-card');if(card)openCard(card.dataset.identity,card.dataset.variant)});
   // The reel waits while a mouse pointer rests on it. Set from pointer events, not with :hover --

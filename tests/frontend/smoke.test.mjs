@@ -63,6 +63,20 @@ describe('app in the browser', { skip }, () => {
     noProblems();
   });
 
+  test('the dashboard catches up with a change without starting its reel again', async () => {
+    const copies = () => page.evaluate(`state.boot.games.find(game=>game.id==='vcard').copies`);
+    const before = await copies();
+    await page.evaluate(`post('/api/collection',{variant_id:${JSON.stringify(EMBER8)},delta:1})`);
+    await page.route('dashboard');
+    await page.evaluate(`(window.reelBefore=document.querySelector('#home-banner-track'),1)`);
+    await page.waitFor(`[...document.querySelectorAll('.dashboard-summary *')].some(node=>node.textContent.trim()===${JSON.stringify(String(before + 1))})`, { message: 'the new count to be shown' });
+    assert.ok(await page.evaluate(`window.reelBefore===document.querySelector('#home-banner-track')`));
+    await page.evaluate(`post('/api/collection',{variant_id:${JSON.stringify(EMBER8)},delta:-1})`);
+    await page.route('dashboard');
+    await page.waitFor(`state.boot.games.find(game=>game.id==='vcard').copies===${before}`);
+    noProblems();
+  });
+
   test('the edit switch fits into the collapsed sidebar and still works there', async () => {
     // Regression: in the collapsed sidebar the whole panel was shown and spilled over the page.
     const measure = () => page.evaluate(`(()=>{const rail=document.querySelector('.sidebar').getBoundingClientRect(),panel=document.querySelector('#edit-panel').getBoundingClientRect();
