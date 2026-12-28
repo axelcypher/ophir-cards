@@ -8,7 +8,7 @@ from flask import jsonify, request
 from .config import jload, now_iso
 from .games import matches_catalog_filters, rarity_rank
 from .web import app, db, login_required, user_id
-from .prices import latest_price_sql
+from .prices import copies_value_sql, latest_price_sql
 from .catalog import query_matches_row
 
 
@@ -157,7 +157,7 @@ def collection_browser():
       i.id identity_id,i.canonical_name,i.rules_text,i.card_type,i.attributes identity_attrs,p.collector_number,p.language,p.rarity,p.attributes printing_attrs,
       s.id set_id,s.name set_name,s.code set_code,s.release_date,g.accent,
       SUM(c.quantity) quantity,MAX(c.condition) condition,
-      COALESCE(SUM(c.quantity*COALESCE({latest_price_sql('v')},0)),0) value,{latest_price_sql('v')} price,
+      COALESCE(SUM({copies_value_sql()}),0) value,{latest_price_sql('v')} price,
       CASE WHEN EXISTS(SELECT 1 FROM named_watchlist_entries nwe JOIN named_watchlists nw ON nw.id=nwe.list_id WHERE nwe.variant_id=v.id AND nw.user_id=?) THEN 1 ELSE 0 END watchlisted
       FROM collection_entries c JOIN variants v ON v.id=c.variant_id JOIN printings p ON p.id=v.printing_id
       JOIN card_identities i ON i.id=p.identity_id JOIN sets s ON s.id=p.set_id JOIN games g ON g.id=v.game_id

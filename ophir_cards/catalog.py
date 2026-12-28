@@ -9,7 +9,7 @@ from .config import jload
 from .games import game as game_rules, playset_size, rarity_filter_ranks, rarity_rank
 from . import search
 from .web import app, db, login_required, user_id
-from .prices import MANUAL_PRICE_PROVIDER, latest_price_meta_sql, latest_price_sql
+from .prices import MANUAL_PRICE_PROVIDER, copies_value_sql, latest_price_meta_sql, latest_price_sql
 from .assets import set_visual_version
 
 
@@ -40,7 +40,7 @@ def set_statistics(game_id, uid):
     # would cost far more than the rest of the endpoint.
     merge(
         f"""SELECT p.set_id, COUNT(DISTINCT CASE WHEN c.quantity>0 THEN p.identity_id END),
-              COALESCE(SUM(c.quantity * {latest_price_sql('v')}),0)
+              COALESCE(SUM({copies_value_sql()}),0)
             FROM collection_entries c JOIN variants v ON v.id=c.variant_id
             JOIN printings p ON p.id=v.printing_id
             WHERE c.user_id=? AND p.set_id IN ({GAME_SETS_SQL}) GROUP BY p.set_id""",
