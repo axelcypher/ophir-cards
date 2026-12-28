@@ -182,7 +182,7 @@ function renderSheetPreview(){
 }
 
 async function changeSheetCard(change){
-  try{applySheetPayload(await post(`/api/trade-sheets/${state.sheetId}/cards`,change))}catch(error){toast(error.message)}
+  try{const payload=await post(`/api/trade-sheets/${state.sheetId}/cards`,change);redrawKeepingInput(()=>applySheetPayload(payload))}catch(error){toast(error.message)}
 }
 
 function markPickedRow(row){

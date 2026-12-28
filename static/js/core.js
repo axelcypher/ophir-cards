@@ -154,6 +154,31 @@ function toast(message, actionLabel, action, key) {
   $('#toast-stack').append(node); setTimeout(()=>node.remove(),5000);
 }
 
+// An editor that saves each field when it is left redraws itself with the server's answer -- by then
+// the user may be typing in the next field. draw() replaces the fields; the one being typed in
+// gets its text, cursor and focus back.
+function redrawKeepingInput(draw){
+  const active=document.activeElement;
+  if(!active?.matches('input,textarea')||!content.contains(active))return draw();
+  const row=active.closest('[data-variant]'),side=active.closest('[data-deal-side]');
+  const selector=active.id?`#${active.id}`:active.dataset.dealSearch?`[data-deal-search="${active.dataset.dealSearch}"]`
+    :row?`${side?`[data-deal-side="${side.dataset.dealSide}"] `:''}[data-variant="${CSS.escape(row.dataset.variant)}"] input`:null;
+  const typed=active.value,changed=typed!==active.defaultValue,start=active.selectionStart,end=active.selectionEnd;
+  draw();
+  const field=selector&&$(selector,content);
+  if(!field||field===active||field.disabled)return;
+  field.focus();
+  if(changed){
+    field.value=typed;
+    if(field.oninput)field.dispatchEvent(new Event('input'));
+    // The browser reports a change only for what is typed from here on; the text put back counts too.
+    let reported=false;
+    field.addEventListener('change',()=>{reported=true},{once:true});
+    field.addEventListener('blur',()=>{if(!reported&&field.isConnected)field.dispatchEvent(new Event('change'))},{once:true});
+  }
+  if(start!=null)try{field.setSelectionRange(start,end)}catch{}
+}
+
 // A set and "all cards" belong to the game's sets: the phone's "Sets" tab stays lit there.
 const NAV_FAMILY={set:'game','game-cards':'game'};
 function setNav(route) {
