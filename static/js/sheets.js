@@ -44,9 +44,11 @@ async function renderSheets(){
     return;
   }
   content.innerHTML='<div class="page-loader"><span></span><p>Sheet wird geladen …</p></div>';
+  const sheetId=state.sheetId;
   let payload;
-  try{payload=await api(`/api/trade-sheets/${state.sheetId}`)}catch(error){state.sheetId=null;return renderSheets()}
-  if(state.route!=='sheets')return;
+  try{payload=await api(`/api/trade-sheets/${sheetId}`)}catch(error){if(state.sheetId!==sheetId)return;state.sheetId=null;return renderSheets()}
+  // Another sheet or the list was chosen meanwhile: the buttons below act on state.sheetId.
+  if(state.route!=='sheets'||state.sheetId!==sheetId)return;
   sheetView.payload=payload;
   const sheet=payload.sheet,options=sheetView.options,wanted=sheetIsWanted(sheet.kind),sources=SHEET_SOURCES[wanted?'wanted':'offer'];
   if(!sources.some(([id])=>id===sheetView.picker.source))sheetView.picker.source=sources[0][0];
@@ -149,6 +151,7 @@ async function renderSheets(){
 // Everything that depends on the sheet's content. Called after each change with the server's
 // answer, so the entry list, the text and the picker's "on the sheet" marks never drift apart.
 function applySheetPayload(payload,immediate=false){
+  if(payload.sheet.id!==state.sheetId)return; // the answer to a change of a sheet left since
   sheetView.payload=payload;
   const box=$('#sheet-entries');if(!box)return;
   const copies=payload.cards.reduce((sum,card)=>sum+card.quantity,0);
