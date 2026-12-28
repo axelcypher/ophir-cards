@@ -1,7 +1,8 @@
-"""Paths, constants and the two helpers everything else leans on. Imports nothing from the package."""
+"""Paths, constants and the few helpers everything else leans on. Imports nothing from the package."""
 
 import json
 import os
+import re
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -57,6 +58,16 @@ def jload(value, default=None):
         return json.loads(value)
     except (TypeError, json.JSONDecodeError):
         return default
+
+
+def read_amount(value):
+    """A sum of money from a request, rounded to cents: a number, or text as people write it. A
+    comma is the decimal separator ("4,50") and dots before groups of three digits separate the
+    thousands ("1.250", "1.250,00"); any other dot is a decimal point ("4.50"). Raises ValueError."""
+    text = str(value).strip()
+    if isinstance(value, str) and re.fullmatch(r"[1-9]\d{0,2}(\.\d{3})+(,\d*)?", text):
+        text = text.replace(".", "")
+    return round(float(text.replace(",", ".")), 2)
 
 
 CARD_BACK_UPLOAD_DIR = Path(os.path.dirname(DB_PATH)) / "card-backs"

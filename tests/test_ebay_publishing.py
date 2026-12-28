@@ -81,7 +81,7 @@ def test_price_and_quantity_go_out_as_the_draft_shows_them(client, shop, draft, 
     assert checked == listed, "what eBay checked is what goes online"
 
 
-@pytest.mark.parametrize("price", ("0", "-3", "zwei", "1.234,50", 1_000_001, "nan", "inf"))
+@pytest.mark.parametrize("price", ("0", "-3", "zwei", 1_000_001, "nan", "inf"))
 def test_a_price_that_is_none_is_refused_and_changes_nothing(client, shop, draft, price):
     before = query("SELECT * FROM ebay_drafts")
     assert client.patch(draft, json={"price": price}).status_code == 400
@@ -109,7 +109,6 @@ def test_the_label_of_a_sheet_is_read_as_the_price(client, label, price):
     assert from_a_sheet(client, label) == price
 
 
-@pytest.mark.xfail(strict=True, reason="BUG OC-6: the dot of a thousand is read as a decimal point, a card at 1.200 € goes out for 1.20 €")
 @pytest.mark.parametrize("label, price", (("1.200 €", 1200.0), ("1.234,50 €", 1234.5)))
 def test_a_thousand_on_a_label_is_a_thousand(client, label, price):
     assert from_a_sheet(client, label) == price

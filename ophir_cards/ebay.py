@@ -44,7 +44,7 @@ import sheet_render
 from secret_files import secret
 
 from . import search
-from .config import jload, now_iso
+from .config import jload, now_iso, read_amount
 from .web import admin_required, app, db, login_required, user_id
 from .prices import latest_price_sql
 from .images import card_image
@@ -630,7 +630,7 @@ def clean_preset(raw, defaults):
         preset["shipping_service"] = ""
     for key in ("shipping_cost", "shipping_additional_cost"):
         try:
-            preset[key] = min(1000.0, max(0.0, round(float(str(raw.get(key, preset[key]) or 0).replace(",", ".")), 2)))
+            preset[key] = min(1000.0, max(0.0, read_amount(raw.get(key, preset[key]) or 0)))
         except ValueError:
             pass
     for key, allowed in (("dispatch_days", DISPATCH_DAYS), ("returns_days", RETURN_DAYS)):
@@ -646,12 +646,12 @@ def clean_preset(raw, defaults):
         preset["return_shipping_paid_by"] = raw["return_shipping_paid_by"]
     for key, low, high in (("price_factor", 1, 1000), ("price_min", 0, 100000)):
         try:
-            preset[key] = min(high, max(low, round(float(str(raw.get(key, preset[key])).replace(",", ".")), 2)))
+            preset[key] = min(high, max(low, read_amount(raw.get(key, preset[key]))))
         except ValueError:
             pass
     try:
         fallback = raw.get("price_fallback", preset["price_fallback"])
-        preset["price_fallback"] = round(float(str(fallback).replace(",", ".")), 2) if fallback not in (None, "") else None
+        preset["price_fallback"] = read_amount(fallback) if fallback not in (None, "") else None
     except ValueError:
         preset["price_fallback"] = None
     for key in ("title_template", "game_label"):
@@ -773,10 +773,18 @@ def round_price(amount, rounding):
     return round(amount, 2)
 
 
+LABEL_CURRENCY = r"(?:[€$£]|EUR|USD|GBP)"
+# A whole number as written, never the tail of a longer one: "1 250 €" stays unread instead of being 250.
+LABEL_AMOUNT = r"(?<![\d.,])(?<!\d )([1-9]\d{0,2}(?:\.\d{3})+(?:,\d{1,2})?|\d+(?:[.,]\d{1,2})?)(?:[.,]-+)?"
+LABEL_PRICE = re.compile(rf"{LABEL_CURRENCY} *{LABEL_AMOUNT}|{LABEL_AMOUNT} *{LABEL_CURRENCY}|^(?:VH?B *)?{LABEL_AMOUNT}(?: *VH?B)?$", re.I)
+
+
 def label_price(label):
-    """A sheet's price label ("4,50 €", "4.50", "VB 12") read as an amount, if it is one."""
-    match = re.search(r"(\d+(?:[.,]\d{1,2})?)", str(label or ""))
-    return round(float(match.group(1).replace(",", ".")), 2) if match else None
+    """A sheet's price label ("4,50 €", "4.50", "1.250 €", "VB 12") read as an amount, if it is one.
+    The label is also the place for a note, so next to other words only a number with a currency
+    counts: "PSA 10 – 250 €" is 250, "PSA 10" is no price."""
+    match = LABEL_PRICE.search(str(label or "").strip())
+    return read_amount(next(filter(None, match.groups()))) if match else None
 
 
 def draft_price(card, preset, label=None):
@@ -955,7 +963,7 @@ def ebay_draft(draft_id):
         changes["description"] = str(payload["description"] or "").strip()[:DESCRIPTION_LIMIT]
     if "price" in payload:
         try:
-            amount = round(float(str(payload["price"]).replace(",", ".")), 2) if payload["price"] not in (None, "") else None
+            amount = read_amount(payload["price"]) if payload["price"] not in (None, "") else None
         except ValueError:
             return jsonify({"error": "Der Preis muss eine Zahl sein."}), 400
         if amount is not None and not 0 < amount <= 1_000_000:

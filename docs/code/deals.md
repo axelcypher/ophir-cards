@@ -6,7 +6,7 @@
 
 ### Model
 
-- `deals`: one deal per row, owned by one user and tied to one game. Header fields: `partner` (free text, 80 chars), `platform` (40), `url` (500; kept only when it starts with `http://` or `https://`, else stored as `''`), `note` (2000), `money_in`, `money_out`, `shipping` (0 to 1,000,000, comma accepted as decimal separator, rounded to cents). Timestamps `reserved_at`, `completed_at`, `received_at`, `cancelled_at`.
+- `deals`: one deal per row, owned by one user and tied to one game. Header fields: `partner` (free text, 80 chars), `platform` (40), `url` (500; kept only when it starts with `http://` or `https://`, else stored as `''`), `note` (2000), `money_in`, `money_out`, `shipping` (0 to 1,000,000, read by `config.read_amount`, rounded to cents). Timestamps `reserved_at`, `completed_at`, `received_at`, `cancelled_at`.
 - `deal_cards`: the two sides, `give` (going out) and `get` (coming in); unique per (deal, side, variant), quantity 1-99, optional `unit_price`. At most 200 distinct cards per deal (`DEAL_CARD_LIMIT`). A new card must exist in the deal's game; its `name` and `detail` (set, number, language, finish) are copied in at that moment. `booked` = how many copies this deal actually took out of or put into the collection.
 - `deal_events`: history, `kind` one of `created`, `reserved`, `open`, `done`, `received`, `cancelled`, with an optional German `detail`.
 - Derived in the payload: `kind` = `trade` (both sides), `sale` (give only), `purchase` (get only); `in_transit` = done, not received, has get cards; `value_give` / `value_get` = sum of unit price x quantity.
@@ -58,7 +58,7 @@ The deal payload is the `deals` row plus `cards` (each with catalogue fields, `o
 - `ophir_cards.web` - Flask app, `db()`, `login_required`, `user_id`.
 - `ophir_cards.sheets` - `RESERVED_SQL` (reserved copies per variant), `WANTED_SHEET_KINDS`.
 - `ophir_cards.search` - `matches()` for the `q` filter.
-- `ophir_cards.config` - `now_iso`.
+- `ophir_cards.config` - `now_iso`, `read_amount`.
 - SQLite tables `deals`, `deal_cards`, `deal_events` (migration `m0007_deals`), `collection_entries`, `trade_sheets`, `trade_sheet_cards`, and the catalogue tables for card snapshots.
 
 ## Decisions and assumptions

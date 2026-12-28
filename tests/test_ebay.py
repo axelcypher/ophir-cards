@@ -284,12 +284,21 @@ def test_drafts_from_a_sheet_take_its_counts_and_prices(client):
     assert drafts[TIDE8]["price"] == 2.0
 
 
+@pytest.mark.parametrize("label,price", [
+    ("4,50 €", 4.5), ("4.50", 4.5), ("VB 12", 12), ("12,- €", 12), ("€ 12", 12), ("1.250 €", 1250), ("1.250,50 €", 1250.5),
+    ("PSA 10 – 250 €", 250), ("2x 5 €", 5), ("PSA 10", None), ("1 250 €", None), ("nur Tausch", None), ("", None),
+])
+def test_a_label_is_a_price_when_it_reads_as_one(label, price):
+    assert ophir_cards.ebay.label_price(label) == price
+
+
 def test_editing_a_draft(client):
     draft_id = client.post("/api/ebay/drafts", json={"variant_ids": [EMBER8]}).get_json()["ids"][0]
     url = f"/api/ebay/drafts/{draft_id}"
     updated = client.patch(url, json={"title": "  Ember   PL8 ", "price": "3,5", "quantity": 0, "condition": "400012"}).get_json()
     assert (updated["title"], updated["price"], updated["quantity"], updated["condition"]) == ("Ember PL8", 3.5, 1, "400012")
     assert client.patch(url, json={"price": "-1"}).status_code == 400
+    assert client.patch(url, json={"price": "1.250"}).get_json()["price"] == 1250, "a dot before three digits separates the thousands"
     assert login(ADMIN).patch(url, json={"title": "x"}).status_code == 404
     assert client.delete(url).get_json() == {"deleted": True}
 

@@ -34,6 +34,7 @@ Imports nothing from the package; safe to import from anywhere.
 - `OAUTH_CONFIG_PATH` - env, default `/config/oauth.json`; `OAUTH_PROVIDER_KEY = "generic"` (the value stored in `users.oauth_provider`); `OAUTH_CONFIG_DEFAULTS` (see auth.md).
 - `now_iso()` - current UTC time, whole seconds, ISO 8601 with offset. The format of every `*_at` column.
 - `jload(value, default=None)` - `json.loads` that returns `default` for `None` or invalid JSON instead of raising.
+- `read_amount(value)` - a sum of money from a request as a float rounded to cents. In text a comma is the decimal separator and dots before groups of three digits separate the thousands (`1.250,00`); any other dot is a decimal point. Raises `ValueError`.
 
 ### web.py
 
