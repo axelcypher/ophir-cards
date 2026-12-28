@@ -47,7 +47,7 @@ function paintDashboard(numbersOnly=false){
       </section>
     </section>
     <section class="game-grid">${games.map(g=>`
-      <button class="game-tile" data-game="${g.id}" style="--accent:${g.accent}">
+      <button class="game-tile" data-game="${g.id}" style="--accent:${escapeHtml(g.accent)}">
         <div class="game-visual"><img class="game-logo" src="${APP_BASE}/game-logo/${g.id}" alt="${escapeHtml(g.name)} Logo"></div>
         <div class="game-info">
           <div class="game-main-stat"><b>${money(g.value)}</b><span>Sammlungswert</span></div>
@@ -78,7 +78,7 @@ function paintDashboard(numbersOnly=false){
 const bannerDuration=cards=>Math.max(30,cards.length*3.5);
 
 function bannerCard(c,accent){
-  return `<div class="banner-card" style="--accent:${accent}" data-identity="${c.identity_id}" data-variant="${c.variant_id}"><div class="banner-card-art card-finish-frame ${finishPresentation(c).effect}"><img loading="eager" decoding="async" src="${artUrl(c.variant_id)}" alt="${escapeHtml(c.canonical_name)}"></div><div class="banner-card-meta"><b title="${escapeHtml(c.canonical_name)}">${escapeHtml(c.canonical_name)}</b><span>${price(c.price)}</span></div></div>`;
+  return `<div class="banner-card" style="--accent:${escapeHtml(accent)}" data-identity="${c.identity_id}" data-variant="${c.variant_id}"><div class="banner-card-art card-finish-frame ${finishPresentation(c).effect}"><img loading="eager" decoding="async" src="${artUrl(c.variant_id)}" alt="${escapeHtml(c.canonical_name)}"></div><div class="banner-card-meta"><b title="${escapeHtml(c.canonical_name)}">${escapeHtml(c.canonical_name)}</b><span>${price(c.price)}</span></div></div>`;
 }
 
 function preloadBannerImages(slides){

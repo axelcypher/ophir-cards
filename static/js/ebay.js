@@ -519,7 +519,7 @@ function ebayListingStats(item){
   return [stat(item.watch_count||0,'watch','Beobachter','wie viele das Angebot beobachten'),stat(item.view_count,'view','Aufrufe','Seitenaufrufe der letzten 90 Tage'),
     stat(item.impression_count,'impression','Impressionen','wie oft es in Suchergebnissen und Listen gezeigt wurde (90 Tage)')].join('');
 }
-const ebayPickButton=card=>`<button type="button" data-ebay-pick="${escapeHtml(card.variant_id)}"><span>${escapeHtml(card.canonical_name)}</span> <small>${escapeHtml(card.game_name||'')} · ${escapeHtml(card.set_name)} · ${escapeHtml(card.collector_number)} · ${escapeHtml(card.finish)} · ${card.language} · ${card.quantity}× in der Sammlung</small></button>`;
+const ebayPickButton=card=>`<button type="button" data-ebay-pick="${escapeHtml(card.variant_id)}"><span>${escapeHtml(card.canonical_name)}</span> <small>${escapeHtml(card.game_name||'')} · ${escapeHtml(card.set_name)} · ${escapeHtml(card.collector_number)} · ${escapeHtml(card.finish)} · ${escapeHtml(card.language)} · ${card.quantity}× in der Sammlung</small></button>`;
 
 function bindEbayListingRow(row){
   const itemId=row.dataset.item;
