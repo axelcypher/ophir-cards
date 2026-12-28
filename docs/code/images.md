@@ -11,7 +11,7 @@ Python functions other modules call:
 - `card_image(row, variant_id) -> (path, mime, cache_key) | None` - the image every view should show: `cached_real_image()` plus bleed trimming for games with `Game.image_bleed` (the `cache_key` then gets a `-trim` suffix, so derived files of the untrimmed image are not reused). Used by `ophir_cards/sheets.py` and `ophir_cards/ebay.py`.
   - `row` must carry `game_id`, optionally `variant_attributes` (the `variants.attributes` JSON), and whatever the game's `remote_image_url` hook reads (`canonical_name`, `collector_number`, `language`, `set_code`, `variant_code`).
   - May download in the request thread (15 s timeout per URL, plus the game hook's own lookups) and may raise `OSError`; callers must catch it.
-- `cached_real_image(row, variant_id)` - the untrimmed source image, same return shape.
+- `cached_real_image(row, variant_id)` - the untrimmed source image, same return shape. A download that breaks off or is larger than 5 MB (`IMAGE_BYTES_LIMIT`) is not kept; it counts as a miss and is tried again after `MISS_RETRY_SECONDS`.
 - `cached_trimmed_image(path, cache_key, bleed)`, `cached_thumbnail(path, cache_key)`, `cached_foil_mask(path, cache_key)` - derived files, each made once; return None on failure (logged as a warning).
 - `remote_image_url(row)` - `imageUrl` from the variant attributes, else the game's `remote_image_url` hook, else None.
 
