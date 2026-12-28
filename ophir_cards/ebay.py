@@ -31,6 +31,7 @@ import re
 import secrets
 import statistics
 import time
+import uuid
 import xml.etree.ElementTree as ET
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
@@ -44,7 +45,7 @@ import sheet_render
 from secret_files import secret
 
 from . import search
-from .config import jload, now_iso
+from .config import jload, now_iso, read_amount
 from .web import admin_required, app, db, login_required, user_id
 from .prices import latest_price_sql
 from .images import card_image
@@ -168,6 +169,14 @@ class EbayError(Exception):
     def __init__(self, message, status=400):
         super().__init__(message)
         self.status = status
+
+
+class AlreadyListed(EbayError):
+    """eBay already has a listing made with the same <UUID> (error 488); `item_id` is that listing."""
+
+    def __init__(self, message, item_id):
+        super().__init__(message, 502)
+        self.item_id = item_id
 
 
 def http(method, url, **kwargs):
@@ -367,8 +376,18 @@ def trading_call(connection, uid, call, body):
     for error in root.findall("Errors"):
         message = text(error, "LongMessage") or text(error, "ShortMessage") or text(error, "ErrorCode")
         (warnings if text(error, "SeverityCode") == "Warning" else errors).append(message)
+    duplicate = next((error for error in root.findall("Errors") if text(error, "ErrorCode") == "488"), None)
+    if duplicate is not None:
+        named = re.search(r"item ID\s*=\s*(\d{9,})", text(duplicate, "LongMessage"), re.I)
+        parameters = (text(parameter, "Value") for parameter in duplicate.findall("ErrorParameters"))
+        item_id = named.group(1) if named else next((value for value in parameters if re.fullmatch(r"\d{9,}", value)), "")
+        if item_id:
+            raise AlreadyListed("eBay: " + "; ".join(dict.fromkeys(errors)), item_id)
     if text(root, "Ack") == "Failure" or errors:
         raise EbayError("eBay: " + ("; ".join(dict.fromkeys(errors)) or "Anfrage abgelehnt."), 502)
+    # An error page may parse as XML, too; only what eBay acknowledged was carried out.
+    if response.status_code != 200 or not text(root, "Ack"):
+        raise EbayError(f"eBay hat unverständlich geantwortet (HTTP {response.status_code}).", 502)
     return root, warnings
 
 
@@ -630,7 +649,7 @@ def clean_preset(raw, defaults):
         preset["shipping_service"] = ""
     for key in ("shipping_cost", "shipping_additional_cost"):
         try:
-            preset[key] = min(1000.0, max(0.0, round(float(str(raw.get(key, preset[key]) or 0).replace(",", ".")), 2)))
+            preset[key] = min(1000.0, max(0.0, read_amount(raw.get(key, preset[key]) or 0)))
         except ValueError:
             pass
     for key, allowed in (("dispatch_days", DISPATCH_DAYS), ("returns_days", RETURN_DAYS)):
@@ -646,12 +665,12 @@ def clean_preset(raw, defaults):
         preset["return_shipping_paid_by"] = raw["return_shipping_paid_by"]
     for key, low, high in (("price_factor", 1, 1000), ("price_min", 0, 100000)):
         try:
-            preset[key] = min(high, max(low, round(float(str(raw.get(key, preset[key])).replace(",", ".")), 2)))
+            preset[key] = min(high, max(low, read_amount(raw.get(key, preset[key]))))
         except ValueError:
             pass
     try:
         fallback = raw.get("price_fallback", preset["price_fallback"])
-        preset["price_fallback"] = round(float(str(fallback).replace(",", ".")), 2) if fallback not in (None, "") else None
+        preset["price_fallback"] = read_amount(fallback) if fallback not in (None, "") else None
     except ValueError:
         preset["price_fallback"] = None
     for key in ("title_template", "game_label"):
@@ -773,10 +792,18 @@ def round_price(amount, rounding):
     return round(amount, 2)
 
 
+LABEL_CURRENCY = r"(?:[€$£]|EUR|USD|GBP)"
+# A whole number as written, never the tail of a longer one: "1 250 €" stays unread instead of being 250.
+LABEL_AMOUNT = r"(?<![\d.,])(?<!\d )([1-9]\d{0,2}(?:\.\d{3})+(?:,\d{1,2})?|\d+(?:[.,]\d{1,2})?)(?:[.,]-+)?"
+LABEL_PRICE = re.compile(rf"{LABEL_CURRENCY} *{LABEL_AMOUNT}|{LABEL_AMOUNT} *{LABEL_CURRENCY}|^(?:VH?B *)?{LABEL_AMOUNT}(?: *VH?B)?$", re.I)
+
+
 def label_price(label):
-    """A sheet's price label ("4,50 €", "4.50", "VB 12") read as an amount, if it is one."""
-    match = re.search(r"(\d+(?:[.,]\d{1,2})?)", str(label or ""))
-    return round(float(match.group(1).replace(",", ".")), 2) if match else None
+    """A sheet's price label ("4,50 €", "4.50", "1.250 €", "VB 12") read as an amount, if it is one.
+    The label is also the place for a note, so next to other words only a number with a currency
+    counts: "PSA 10 – 250 €" is 250, "PSA 10" is no price."""
+    match = LABEL_PRICE.search(str(label or "").strip())
+    return read_amount(next(filter(None, match.groups()))) if match else None
 
 
 def draft_price(card, preset, label=None):
@@ -955,7 +982,7 @@ def ebay_draft(draft_id):
         changes["description"] = str(payload["description"] or "").strip()[:DESCRIPTION_LIMIT]
     if "price" in payload:
         try:
-            amount = round(float(str(payload["price"]).replace(",", ".")), 2) if payload["price"] not in (None, "") else None
+            amount = read_amount(payload["price"]) if payload["price"] not in (None, "") else None
         except ValueError:
             return jsonify({"error": "Der Preis muss eine Zahl sein."}), 400
         if amount is not None and not 0 < amount <= 1_000_000:
@@ -975,8 +1002,15 @@ def ebay_draft(draft_id):
     return jsonify(draft_rows(db(), user_id(), "AND d.id=?", (draft_id,))[0])
 
 
-def item_xml(connection, uid, draft, preset, pictures=()):
-    """The <Item> of AddFixedPriceItem / VerifyAddFixedPriceItem for a draft."""
+def listing_uuid(draft):
+    """The <UUID> a draft goes out with, the same at every try: eBay lists it once, however often it
+    is sent. Made of what tells the draft from any other, also from one with the same id on another
+    server."""
+    return uuid.uuid5(uuid.NAMESPACE_URL, f'ophir-cards/{draft["user_id"]}/{draft["id"]}/{draft["variant_id"]}/{draft["created_at"]}').hex.upper()
+
+
+def item_xml(connection, uid, draft, preset, pictures=(), listing_id=""):
+    """The <Item> of AddFixedPriceItem / VerifyAddFixedPriceItem for a draft; `listing_id`: its <UUID>."""
     config = ebay_config(connection)
     site = marketplace(config)
     problems = []
@@ -999,6 +1033,7 @@ def item_xml(connection, uid, draft, preset, pictures=()):
                       for name, value in jload(draft["aspects"], []))
     sku = f'DL-{draft["variant_id"]}'
     return f"""<Item>
+{f"<UUID>{listing_id}</UUID>" if listing_id else ""}
 <Title>{xml_escape(draft["title"])}</Title>
 <Description><![CDATA[{description.replace("]]>", "]]&gt;")}]]></Description>
 <PrimaryCategory><CategoryID>{xml_escape(preset["category_id"])}</CategoryID></PrimaryCategory>
@@ -1134,16 +1169,21 @@ def publish_ebay_draft(draft_id):
         item_xml(db(), uid, draft, preset)   # cheap checks first: no picture upload for a draft that cannot go out
         user_token(db(), uid)
         pictures = listing_pictures(db(), uid, draft["variant_id"], upload_card_picture)
-        root, warnings = trading_call(db(), uid, "AddFixedPriceItem", item_xml(db(), uid, draft, preset, pictures))
+        root, warnings = trading_call(db(), uid, "AddFixedPriceItem", item_xml(db(), uid, draft, preset, pictures, listing_uuid(draft)))
+        item_id, fees, already_listed = text(root, "ItemID"), listing_fees(root), False
+    except AlreadyListed as listed:
+        # An earlier try went through, only its answer was lost (or another device was faster).
+        item_id, fees, already_listed = listed.item_id, draft["fees"], True
+        warnings = ["Das Angebot stand schon bei eBay, es wurde kein zweites eingestellt. Danach geänderte Angaben stehen dort nicht."]
     except EbayError as error:
-        db().execute("UPDATE ebay_drafts SET status='failed',error=?,updated_at=? WHERE id=?", (str(error), now_iso(), draft_id))
+        # Not over a "published" that another request has written meanwhile.
+        db().execute("UPDATE ebay_drafts SET status='failed',error=?,updated_at=? WHERE id=? AND status!='published'", (str(error), now_iso(), draft_id))
         db().commit()
         raise
-    item_id = text(root, "ItemID")
     stamp = now_iso()
     config = ebay_config(db())
     db().execute("UPDATE ebay_drafts SET status='published',item_id=?,error='',fees=?,published_at=?,updated_at=? WHERE id=?",
-                 (item_id, listing_fees(root), stamp, stamp, draft_id))
+                 (item_id, fees, stamp, stamp, draft_id))
     db().execute(
         """INSERT INTO ebay_listings(user_id,item_id,variant_id,title,sku,price,currency,quantity,status,url,image_url,started_at,synced_at)
            VALUES(?,?,?,?,?,?,?,?,'active',?,?,?,?) ON CONFLICT(user_id,item_id) DO UPDATE SET variant_id=excluded.variant_id""",
@@ -1151,7 +1191,8 @@ def publish_ebay_draft(draft_id):
          draft["quantity"], f'https://{marketplace(config)["domain"]}/itm/{item_id}', pictures[0], stamp, stamp),
     )
     db().commit()
-    return jsonify({"published": True, "item_id": item_id, "url": f'https://{marketplace(config)["domain"]}/itm/{item_id}', "warnings": warnings})
+    return jsonify({"published": True, "item_id": item_id, "url": f'https://{marketplace(config)["domain"]}/itm/{item_id}', "warnings": warnings,
+                    "already_listed": already_listed})
 
 
 # ---- Revising listings with the preset ----------------------------------------------------------
@@ -1400,6 +1441,10 @@ def deals_from_sales(connection, uid):
     made = 0
     with on_connection(connection):
         for sale in sales:
+            known = booked_deal(connection, uid, sale)
+            if known:
+                connection.execute("UPDATE ebay_sales SET deal_id=? WHERE id=?", (known["id"], sale["id"]))
+                continue
             sold_at = sale["sold_at"] or now_iso()
             quantity = max(1, int(sale["quantity"] or 1))
             total = round(sale["price"], 2) if sale["price"] is not None else 0.0
@@ -1425,6 +1470,21 @@ def deals_from_sales(connection, uid):
             made += 1
     connection.commit()
     return made
+
+
+def booked_deal(connection, uid, sale):
+    """The deal this sale already is, when a restored backup brought it: the backup holds the deals,
+    but not which sale each belongs to, and its collection is already without the sold copies. Same
+    card, sold at the same moment to the same buyer (or a buyer removed since), and not the deal of
+    another sale."""
+    if not sale["sold_at"]:
+        return None
+    return connection.execute(
+        """SELECT d.id FROM deals d JOIN deal_cards c ON c.deal_id=d.id AND c.side='give' AND c.variant_id=?
+           WHERE d.user_id=? AND d.platform='eBay' AND d.created_at=? AND d.partner IN (?,'')
+             AND NOT EXISTS (SELECT 1 FROM ebay_sales s WHERE s.user_id=d.user_id AND s.deal_id=d.id)
+           ORDER BY c.quantity=? DESC,d.partner='',d.id LIMIT 1""",
+        (sale["variant_id"], uid, sale["sold_at"], sale["buyer"][:80], max(1, int(sale["quantity"] or 1)))).fetchone()
 
 
 def own_deal_of(connection, deal_id):

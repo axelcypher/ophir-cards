@@ -2,6 +2,7 @@
 card view, the thumbnails, the foil mask and the sheets alike."""
 import io
 import json
+from email import message_from_string
 
 import pytest
 from PIL import Image
@@ -104,7 +105,7 @@ def test_a_publishers_placeholder_counts_as_a_missing_scan(tmp_path, monkeypatch
     class Answer:
         def __init__(self, payload):
             self.payload = payload
-            self.headers = type("Headers", (), {"get_content_type": lambda self: "image/png"})()
+            self.headers = message_from_string("Content-Type: image/png\n\n")
 
         def read(self, limit):
             return self.payload
@@ -148,7 +149,7 @@ def test_a_failed_download_is_not_tried_again_on_every_view(tmp_path, monkeypatc
         os.utime(marker, (past, past))
 
     class Answer:
-        headers = type("Headers", (), {"get_content_type": lambda self: "image/png"})()
+        headers = message_from_string("Content-Type: image/png\n\n")
 
         def read(self, limit):
             return b"S" * 3000

@@ -116,12 +116,13 @@ async function syncOfflineQueue(){
         await post('/api/collection',item.payload);
         await removeOfflineMutation(item.id);
       }catch(error){
-        // Still unreachable, or the session ran out while offline: keep this and the rest queued.
-        // They are sent after the next sign-in instead of being thrown away.
+        // Keep this and the rest queued for anything that is not the app's own rejection: no
+        // connection, an expired session, a gateway error (502/503/504), an unparsed error page
+        // or a transient 408/429. They go out after the next try or sign-in instead of being lost.
         signedOut=Boolean(error.isAuthError);
-        if(error.isNetworkError||error.isAuthError)break;
-        // a real server error (e.g. the variant no longer exists) -- this one can never succeed as-is,
-        // so drop it and tell the user rather than blocking every queued change behind it forever
+        if(!error.isClientError)break;
+        // a 4xx the app answered (e.g. the variant no longer exists) -- this one can never succeed
+        // as-is, so drop it and tell the user rather than blocking every queued change behind it
         await removeOfflineMutation(item.id);
         toast(`Offline-Änderung verworfen: ${error.message||'unbekannter Fehler'}`);
       }

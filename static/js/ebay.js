@@ -444,7 +444,7 @@ function bindEbayDraftRow(row,draft){
   $('[data-ebay-draft-publish]',row)?.addEventListener('click',async event=>{
     if(!confirm(`„${draft.title}“ jetzt bei eBay einstellen?`))return;
     const button=event.currentTarget;button.disabled=true;button.textContent='Wird eingestellt …';
-    try{const r=await post(`/api/ebay/drafts/${id}/publish`,{});toast('Angebot ist online','Ansehen',()=>window.open(r.url,'_blank','noopener'))}
+    try{const r=await post(`/api/ebay/drafts/${id}/publish`,{});toast(r.already_listed?r.warnings[0]:'Angebot ist online','Ansehen',()=>window.open(r.url,'_blank','noopener'))}
     catch(error){toast(error.message)}
     refreshEbayDrafts();
   });

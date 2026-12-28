@@ -57,6 +57,11 @@ def test_a_correction_in_the_same_second_replaces_the_entry(client, monkeypatch)
     assert ember(client)["price"] == 40.0
 
 
+def test_thousands_may_be_separated(client):
+    for amount, stored in (("1.250", 1250.0), ("1.250,50", 1250.5), ("4.50", 4.5), (4.125, 4.12)):
+        assert client.put(URL, json={"amount": amount}).get_json()["amount"] == stored, amount
+
+
 def test_input_is_validated(client, anonymous):
     for amount in ("", "abc", 0, -3, 2_000_000, None, [1]):
         response = client.put(URL, json={"amount": amount})

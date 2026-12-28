@@ -101,7 +101,6 @@ def test_a_broken_file_leaves_every_price_alone(client, market, damage):
     assert price_of(client, EMBER8, "vcard-card-ember8")["price"] == 4.5
 
 
-@pytest.mark.xfail(strict=True, reason="BUG OC-12: an empty product list passes the safety floor of a game without a matcher of its own and takes all its prices away")
 def test_an_empty_product_list_leaves_every_price_alone(client, market):
     market.products["products"].clear()
     try:

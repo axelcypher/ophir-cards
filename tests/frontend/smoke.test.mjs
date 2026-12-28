@@ -474,6 +474,28 @@ describe('app in the browser', { skip }, () => {
     page.problems.splice(0);
   });
 
+  test('a change queued offline survives a gateway error and is kept, not reported as synced', async () => {
+    await page.evaluate(`(setEditMode(true),1)`);
+    await page.route('set', 'vcard-test');
+    const before = await owned(EMBER8);
+    await page.offline(true);
+    await page.evaluate(`document.querySelector('.quantity-control[data-variant="${EMBER8}"] button[data-delta="1"]').click()`);
+    await page.waitFor(`listOfflineMutations().then(items=>items.length===1)`, { message: 'the change to be queued' });
+    // The container is restarting: POST /api/collection answers 502 with a proxy page, not JSON.
+    // Installed before reconnecting, so the automatic sync on the 'online' event also hits it.
+    await page.evaluate(`(()=>{window.__realFetch=window.fetch;window.fetch=(url,opt)=>String(url).includes('/api/collection')&&(opt?.method==='POST')?Promise.resolve(new Response('<html>502</html>',{status:502,headers:{'Content-Type':'text/html'}})):window.__realFetch(url,opt)})()`);
+    await page.offline(false);
+    await page.waitFor(`navigator.onLine`, { message: 'the browser to be back online' });
+    // Let the automatic reconnect sync settle, then drive one full sync to completion against the 502.
+    await page.evaluate(`(async()=>{while(offlineSyncInProgress)await new Promise(resolve=>setTimeout(resolve,20));await syncOfflineQueue()})()`);
+    assert.equal(await page.evaluate(`listOfflineMutations().then(items=>items.length)`), 1, 'the gateway error must not discard the queued change');
+    await page.evaluate(`(window.fetch=window.__realFetch,syncOfflineQueue())`);
+    await page.waitFor(`listOfflineMutations().then(items=>items.length===0)`, { message: 'the queue to drain once the server is back' });
+    assert.equal(await owned(EMBER8), before + 1);
+    await page.evaluate(`(setEditMode(false),1)`);
+    page.problems.splice(0);
+  });
+
   test('saving for offline use makes the collection available without the server', async () => {
     await page.waitFor(`navigator.serviceWorker.controller`, { message: 'the service worker to control the page' });
     await page.route('settings');

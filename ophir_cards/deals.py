@@ -16,7 +16,7 @@ A deal that is done is the record and is no longer edited.
 
 from flask import jsonify, request
 
-from .config import now_iso
+from .config import now_iso, read_amount
 from . import search
 from .web import app, db, login_required, user_id
 from .sheets import RESERVED_SQL, WANTED_SHEET_KINDS
@@ -38,7 +38,7 @@ def amount(value, default=0.0):
     """A sum of money from a request: a number from 0 up, rounded to cents. Raises ValueError."""
     if value in (None, ""):
         return default
-    number = round(float(str(value).replace(",", ".")), 2)
+    number = read_amount(value)
     if not 0 <= number <= MAX_AMOUNT:
         raise ValueError("amount out of range")
     return number

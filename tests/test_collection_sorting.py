@@ -32,7 +32,6 @@ def test_the_collection_comes_in_the_chosen_order(client, owned):
     assert order(client, "set")[0] == SPARK_SET_TWO, "the older set first"
 
 
-@pytest.mark.xfail(strict=True, reason="BUG OC-11: sorting the collection by set ends in a server error as soon as one owned card's set has no release date")
 def test_cards_of_a_set_without_a_release_date_can_be_sorted_by_set(client, owned):
     query("UPDATE sets SET release_date=NULL WHERE id='vcard-two'")
     assert len(order(client, "set")) == 5

@@ -6,7 +6,7 @@ from datetime import date, datetime, timedelta, timezone
 
 from flask import jsonify, request
 
-from .config import ROOT, jload, now_iso
+from .config import ROOT, jload, now_iso, read_amount
 from .web import app, db, login_required
 
 
@@ -76,7 +76,7 @@ def refresh_prices():
 def parse_manual_amount(payload):
     """The amount of a price entered by hand, or an error message."""
     try:
-        amount = round(float(str((payload or {}).get("amount", "")).replace(",", ".")), 2)
+        amount = read_amount((payload or {}).get("amount", ""))
     except (TypeError, ValueError, AttributeError):
         return None, "Der Preis muss eine Zahl sein."
     if not 0 < amount <= MANUAL_PRICE_LIMIT:

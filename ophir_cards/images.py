@@ -6,6 +6,7 @@ import os
 import re
 import time
 import xml.sax.saxutils as xml_escape
+from http.client import HTTPException
 from pathlib import Path
 from urllib.parse import urlparse
 from urllib.request import Request, urlopen
@@ -88,6 +89,7 @@ def cached_real_image(row, variant_id):
 # server's few threads for up to the 15 s timeout. The stand-in shown meanwhile is kept by the
 # browser for an hour anyway (card_art).
 MISS_RETRY_SECONDS = 600
+IMAGE_BYTES_LIMIT = 5_000_000
 
 
 def recently_missed(miss_path):
@@ -136,10 +138,17 @@ def download_real_image(url, legacy_data, legacy_mime, placeholders=()):
                 }),
                 timeout=15,
             )
-            payload = response.read(5_000_000)
-        except OSError:
+            payload = response.read(IMAGE_BYTES_LIMIT + 1)
+        except (OSError, HTTPException) as error:
             miss_path.touch()
-            raise
+            if isinstance(error, OSError):
+                raise
+            return None
+        # read(n) says nothing when the connection breaks off, so the length tells.
+        announced = response.headers.get("Content-Length") or ""
+        if len(payload) > IMAGE_BYTES_LIMIT or (announced.isdigit() and len(payload) < int(announced)):
+            miss_path.touch()
+            return None
         content_type = response.headers.get_content_type()
         if not content_type.startswith("image/"):
             # A handful of CDNs (again, Cardmarket) serve a bogus/missing Content-Type
