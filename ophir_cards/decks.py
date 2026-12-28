@@ -260,7 +260,7 @@ def deck_market_summaries(deck_ids,uid):
 def deck_validation(deck_id):
     deck=db().execute("SELECT * FROM decks WHERE id=? AND user_id=?",(deck_id,user_id())).fetchone()
     if not deck:return None
-    cards=[dict(r) for r in db().execute("""SELECT dc.*,i.canonical_name,i.attributes,p.collector_number,p.language,p.rarity,i.card_type,s.set_type
+    cards=[dict(r) for r in db().execute("""SELECT dc.*,i.canonical_name,i.rules_text,i.attributes,p.collector_number,p.language,p.rarity,i.card_type,s.set_type
       FROM deck_cards dc JOIN variants v ON v.id=dc.variant_id JOIN printings p ON p.id=v.printing_id
       JOIN card_identities i ON i.id=p.identity_id JOIN sets s ON s.id=p.set_id WHERE dc.deck_id=?""",(deck_id,))]
     game=deck["game_id"]

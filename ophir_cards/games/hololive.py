@@ -4,7 +4,7 @@ import re
 from urllib.parse import quote_plus, urljoin
 from urllib.request import Request, urlopen
 
-from .base import Game, fetch_html
+from .base import Game, copies_allowed, fetch_html
 
 ZONE_FOR_CARD_TYPE = {"Oshi": "oshi", "Oshi holomem": "oshi", "推しホロメン": "oshi", "Cheer": "cheer", "エール": "cheer"}
 
@@ -21,13 +21,14 @@ def validate_deck(deck, cards, counts):
         errors.append(f'Main Deck: {counts.get("main",0)}/50 Karten.')
     if counts.get("cheer", 0) != 20:
         errors.append(f'Cheer Deck: {counts.get("cheer",0)}/20 Karten.')
-    numbers = {}
+    numbers, limits = {}, {}
     for c in cards:
         if c["zone"] == "main":
             numbers[c["collector_number"]] = numbers.get(c["collector_number"], 0) + c["quantity"]
+            limits[c["collector_number"]] = copies_allowed(c.get("rules_text"))
     for number, qty in numbers.items():
-        if qty > 4:
-            errors.append(f'{number}: maximal 4 Exemplare im Main Deck erlaubt.')
+        if qty > limits[number]:
+            errors.append(f'{number}: maximal {limits[number]} Exemplare im Main Deck erlaubt.')
     if any(zone_of(c["card_type"]) != "oshi" for c in cards if c["zone"] == "oshi"):
         errors.append("In der Oshi-Zone ist nur ein Oshi holomem erlaubt.")
     if any(zone_of(c["card_type"]) != "main" for c in cards if c["zone"] == "main"):

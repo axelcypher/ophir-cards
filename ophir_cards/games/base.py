@@ -7,6 +7,8 @@ defaults, which describe a plain card game with four-copy playsets and no specia
 
 from __future__ import annotations
 
+import math
+import re
 from dataclasses import dataclass, field
 from typing import Callable
 from urllib.parse import quote_plus
@@ -34,6 +36,21 @@ def generic_market_links(variant, attributes, mapping, search_term) -> dict:
         "image_source": attributes.get("imageSource") or "Katalog-Provider",
         "image_source_url": attributes.get("imageSourceUrl") or "",
     }
+
+
+COPIES_IN_TEXT = re.compile(r"\bmay (?:only )?(?:have|include) (?:up to )?(any number|\d+)\b[^.]*?\bin (?:your|the) deck", re.I)
+
+
+def copies_allowed(rules_text, usual=4):
+    """How many copies of a card a deck may hold: what its own text says ("You may have any number
+    of this card in your deck", also in Japanese), else the usual limit."""
+    text = " ".join(str(rules_text or "").split())
+    if "デッキに何枚でも" in text:
+        return math.inf
+    named = COPIES_IN_TEXT.search(text)
+    if not named:
+        return usual
+    return int(named[1]) if named[1].isdigit() else math.inf
 
 
 @dataclass(frozen=True)

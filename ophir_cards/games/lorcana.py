@@ -6,7 +6,7 @@ from urllib.parse import quote_plus, urljoin
 from urllib.request import Request, urlopen
 
 from ..config import jload
-from .base import Game, fetch_html
+from .base import Game, copies_allowed, fetch_html
 
 RULES_URL = "https://www.disneylorcana.com/en-US/play/ways-to-play"
 DECK = ({"id": "main", "name": "Deck", "target": 60},)
@@ -33,18 +33,21 @@ def validate_deck(deck, cards, counts):
     is_coconut = deck["format_id"] == "coconut"
     if counts.get("main", 0) < 60:
         errors.append(f'Noch {60-counts.get("main",0)} Karten bis zum Minimum von 60.')
-    names = {}
+    names, limits = {}, {}
     colors = set()
+    # LorcanaJSON's name of the format; Coconut has no list of its own there.
+    legality = {"core": "Core", "infinity": "Infinity"}.get(deck["format_id"])
     for c in cards:
         names[c["canonical_name"]] = names.get(c["canonical_name"], 0) + c["quantity"]
         attrs = jload(c["attributes"], {})
-        colors.add(attrs.get("color"))
+        limits[c["canonical_name"]] = copies_allowed(c.get("rules_text"))
+        colors.update(str(attrs.get("color") or "").split("-"))   # "Amber-Steel" is a card of both
         if str(c.get("set_type") or "").lower() == "quest":
             errors.append(f'{c["canonical_name"]} ist eine Quest-Karte und nicht für Constructed-Decks zulässig.')
-        if deck["format_id"] == "core" and attrs.get("legality") in ("future", "rotated", "banned"):
-            errors.append(f'{c["canonical_name"]} ist im Core-Format nicht legal.')
+        elif legality and ((attrs.get("allowedInFormats") or {}).get(legality) or {}).get("allowed") is False:
+            errors.append(f'{c["canonical_name"]} ist im {legality}-Format nicht legal.')
     color_limit = 3 if is_coconut else 2
-    if len(colors - {None}) > color_limit:
+    if len(colors - {""}) > color_limit:
         errors.append(f"Das Deck enthält mehr als {color_limit} Tintenfarben.")
     if is_coconut:
         repeated = [name for name, qty in names.items() if qty > 1]
@@ -60,8 +63,8 @@ def validate_deck(deck, cards, counts):
         warnings.append("Coconut-Karte und passende Tintenfarbe bitte mit der offiziellen Companion App abgleichen.")
     else:
         for name, qty in names.items():
-            if qty > 4:
-                errors.append(f'{name}: maximal 4 Exemplare erlaubt.')
+            if qty > limits[name]:
+                errors.append(f'{name}: maximal {limits[name]} Exemplare erlaubt.')
     return errors, warnings
 
 
