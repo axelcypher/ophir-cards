@@ -271,7 +271,18 @@ def test_drafts_follow_the_preset(client):
     assert ember["aspects"] == [["Spiel", "VCard"]]
     assert (drafts[EMBER9]["price"], drafts[EMBER9]["quantity"], drafts[EMBER9]["condition"]) == (None, 1, "400010")
     # A card with an open draft gets no second one.
-    assert client.post("/api/ebay/drafts", json={"variant_ids": [EMBER8]}).get_json() == {"created": 0, "skipped": 1, "listed": 0, "ids": []}
+    assert client.post("/api/ebay/drafts", json={"variant_ids": [EMBER8]}).get_json() == {"created": 0, "skipped": 1, "listed": 0, "graded": 0, "ids": []}
+
+
+def test_drafts_offer_no_graded_or_worse_copies(client):
+    for variant, entry in ((EMBER8, {"delta": 2}), (EMBER8, {"delta": 1, "condition": "Played"}), (EMBER8, {"delta": 1, "is_graded": True, "grade_label": "PSA 10"}),
+                           (EMBER9, {"delta": 1, "is_graded": True, "grade_label": "PSA 10"})):
+        client.post("/api/collection", json={"variant_id": variant, **entry})
+    client.put("/api/ebay/preset", json={"game_id": "vcard", "quantity": "owned"})
+    answer = client.post("/api/ebay/drafts", json={"variant_ids": [EMBER8, EMBER9]}).get_json()
+    assert (answer["created"], answer["graded"]) == (1, 1)
+    draft, = client.get("/api/ebay/drafts").get_json()["drafts"]
+    assert (draft["variant_id"], draft["quantity"], draft["condition"]) == (EMBER8, 2, "400010")
 
 
 def test_drafts_from_a_sheet_take_its_counts_and_prices(client):

@@ -825,6 +825,15 @@ def card_condition(connection, uid, variant_id, preset):
     return COLLECTION_CONDITIONS.get(row["condition"] if row else "Near Mint", "400010")
 
 
+def ungraded_copies(connection, uid, variant_id, preset):
+    """How many copies a draft may offer: ungraded ones, and only those in the condition it names
+    when that comes from the collection."""
+    rows = connection.execute(
+        "SELECT condition,quantity FROM collection_entries WHERE user_id=? AND variant_id=? AND is_graded=0 AND quantity>0", (uid, variant_id)).fetchall()
+    condition = card_condition(connection, uid, variant_id, preset)
+    return sum(row["quantity"] for row in rows if preset["condition"] != "collection" or COLLECTION_CONDITIONS.get(row["condition"], "400010") == condition)
+
+
 def character_name(name):
     """The character a card shows: "Elsa - Snow Queen" -> "Elsa", "Ember (PL8)" -> "Ember"."""
     return re.sub(r"\s*\([^)]*\)\s*$", "", str(name).split(" - ")[0]).strip()
@@ -933,7 +942,7 @@ def ebay_drafts():
     if len(wanted) > DRAFT_BATCH_LIMIT:
         return jsonify({"error": f"Höchstens {DRAFT_BATCH_LIMIT} Entwürfe auf einmal."}), 400
     db().execute("BEGIN IMMEDIATE")
-    created, skipped, listed = [], 0, 0
+    created, skipped, listed, graded = [], 0, 0, 0
     for variant_id, quantity, label, sheet_id in wanted:
         card = db().execute(f"{CARD_SQL} WHERE v.id=?", (variant_id,)).fetchone()
         # A card that is on sale already -- an active listing with copies left -- gets no draft.
@@ -945,17 +954,19 @@ def ebay_drafts():
         if not card or db().execute("SELECT 1 FROM ebay_drafts WHERE user_id=? AND variant_id=? AND status!='published'", (uid, variant_id)).fetchone():
             skipped += 1
             continue
-        owned = 0
-        if quantity is None:
-            owned = db().execute("SELECT COALESCE(SUM(quantity),0) FROM collection_entries WHERE user_id=? AND variant_id=?", (uid, variant_id)).fetchone()[0]
         preset = presets.get(card["game_id"]) or presets.setdefault(card["game_id"], load_preset(db(), uid, card["game_id"]))
         if quantity is None:
+            owned = ungraded_copies(db(), uid, variant_id, preset)
+            # Drafts describe ungraded cards: one held only as graded copies would go out as Near Mint.
+            if not owned and db().execute("SELECT 1 FROM collection_entries WHERE user_id=? AND variant_id=? AND is_graded=1 AND quantity>0", (uid, variant_id)).fetchone():
+                graded += 1
+                continue
             quantity = owned if preset["quantity"] == "owned" and owned else 1
         draft = build_draft(db(), uid, card, preset, quantity, label, sheet_id, currency)
         cursor = db().execute(f"INSERT INTO ebay_drafts({','.join(draft)}) VALUES({','.join('?' * len(draft))})", tuple(draft.values()))
         created.append(cursor.lastrowid)
     db().commit()
-    return jsonify({"created": len(created), "skipped": skipped, "listed": listed, "ids": created}), 201
+    return jsonify({"created": len(created), "skipped": skipped, "listed": listed, "graded": graded, "ids": created}), 201
 
 
 def own_draft(draft_id):
