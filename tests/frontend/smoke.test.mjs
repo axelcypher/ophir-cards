@@ -225,8 +225,8 @@ describe('app in the browser', { skip }, () => {
       await page.evaluate(`document.querySelector('#card-dialog [data-tab="${tab}"]').click()`);
       assert.ok(await page.evaluate(`document.querySelector('#card-dialog .modal-content').innerText.trim().length>20`), tab);
     }
-    await page.evaluate(`(state.modalTab='market',renderCardModal(),1)`);
-    await page.evaluate(`(()=>{document.querySelector('#manual-price-input').value='4,50';document.querySelector('#manual-price-form').requestSubmit()})()`);
+    // In one step: the reload that follows an earlier test's change can put the loader in between.
+    await page.evaluate(`(()=>{state.modalTab='market';renderCardModal();document.querySelector('#manual-price-input').value='4,50';document.querySelector('#manual-price-form').requestSubmit()})()`);
     await page.waitFor(`state.modalVariant?.price===4.5&&document.querySelector('#manual-price-remove')`, { message: 'the manual price to be shown' });
     assert.equal(await page.evaluate(`api('/api/collection?game_id=vcard').then(data=>data.stats.value)`), 9);
     await page.evaluate(`document.querySelector('#manual-price-remove').click()`);
