@@ -19,9 +19,17 @@ import re
 import unicodedata
 from functools import lru_cache
 
+import re2
+
 WORD = re.compile(r"\w+")
 REGEX_SYNTAX = re.compile(r"[|^$\\\[\]*+?{}]")
 QUERY_MAX = 200
+# Expressions people type run on RE2: its time grows with the length of the text only, whatever the
+# expression. It knows no lookarounds and no back-references; a query with one is taken literally.
+EXPRESSION = re2.Options()
+EXPRESSION.case_sensitive = False
+EXPRESSION.log_errors = False
+EXPRESSION.max_mem = 1 << 20
 
 # The weight a field's hit adds to the score.
 NAME, NUMBER, SET, DETAIL, TEXT = 4.0, 3.0, 2.0, 1.0, 0.4
@@ -114,10 +122,12 @@ class Query:
         self.pattern = None
         if REGEX_SYNTAX.search(self.text):
             literal = re.escape(self.text)
-            try:
-                self.pattern = re.compile(f"{literal}|(?:{self.text})" if len(self.text) <= QUERY_MAX else literal, re.I)
-            except re.error:
-                self.pattern = re.compile(literal, re.I)
+            self.pattern = re.compile(literal, re.I)
+            if len(self.text) <= QUERY_MAX:
+                try:
+                    self.pattern = re2.compile(f"{literal}|(?:{self.text})", EXPRESSION)
+                except (re2.error, UnicodeError):   # no expression: only as typed
+                    pass
 
     def __bool__(self):
         return bool(self.tokens or self.pattern)

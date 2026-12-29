@@ -4,3 +4,4 @@ gunicorn==23.0.0
 pypdf[image]==6.6.2
 Authlib==1.7.2
 requests==2.34.2
+google-re2==1.1.20261208
