@@ -4,7 +4,12 @@ import re
 from urllib.parse import quote_plus, urljoin
 
 from ..config import jload
-from .base import Game, fetch_html
+from .base import Game, copies_allowed, fetch_html
+
+
+def card_colors(card):
+    """A card of two colours names both: "Red/Green"."""
+    return set(filter(None, str(jload(card["attributes"], {}).get("color") or "").split("/")))
 
 
 def validate_deck(deck, cards, counts):
@@ -17,13 +22,14 @@ def validate_deck(deck, cards, counts):
     # the standard DON!! card in the builder and do not have to be stored.
     if counts.get("don", 0) > 10:
         errors.append(f'DON!!-Deck: maximal 10 Karten ({counts.get("don",0)}/10).')
-    numbers = {}
+    numbers, limits = {}, {}
     for c in cards:
         if c["zone"] == "main":
             numbers[c["collector_number"]] = numbers.get(c["collector_number"], 0) + c["quantity"]
+            limits[c["collector_number"]] = copies_allowed(c.get("rules_text"))
     for number, qty in numbers.items():
-        if qty > 4:
-            errors.append(f'{number}: maximal 4 Exemplare erlaubt.')
+        if qty > limits[number]:
+            errors.append(f'{number}: maximal {limits[number]} Exemplare erlaubt.')
     if any(c["card_type"] != "Leader" for c in cards if c["zone"] == "leader"):
         errors.append("In der Leader-Zone sind nur Leader-Karten erlaubt.")
     if any(c["card_type"] == "Leader" or c["card_type"] == "DON!!" for c in cards if c["zone"] == "main"):
@@ -32,10 +38,10 @@ def validate_deck(deck, cards, counts):
         errors.append("Das DON!!-Deck darf nur DON!!-Karten enthalten.")
     leader = next((c for c in cards if c["zone"] == "leader"), None)
     if leader:
-        leader_color = jload(leader["attributes"], {}).get("color")
-        invalid = [c["canonical_name"] for c in cards if c["zone"] == "main" and jload(c["attributes"], {}).get("color") != leader_color]
+        leader_colors = card_colors(leader)
+        invalid = [c["canonical_name"] for c in cards if c["zone"] == "main" and not card_colors(c) & leader_colors]
         if invalid:
-            warnings.append(f'{len(invalid)} Karten entsprechen nicht der Leader-Farbe {leader_color}.')
+            warnings.append(f'{len(invalid)} Karten entsprechen nicht der Leader-Farbe {"/".join(sorted(leader_colors))}.')
     return errors, warnings
 
 

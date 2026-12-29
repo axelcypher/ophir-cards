@@ -36,6 +36,12 @@ def latest_price_sql(alias="v", metric="trend"):
     return latest_observation_sql(alias, metric, "amount")
 
 
+def copies_value_sql(entries="c", alias="v"):
+    """What one collection_entries row is worth: its copies at their own price, if they have one
+    (graded copies), else at the variant's current price. NULL without either."""
+    return f"{entries}.quantity * COALESCE({entries}.price_override, {latest_price_sql(alias)})"
+
+
 def latest_price_meta_sql(alias="v", field="provider_id"):
     return latest_observation_sql(alias, "trend", field)
 

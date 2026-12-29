@@ -134,6 +134,17 @@ async function reRenderPreservingFocus(selector,renderFn){
   }
 }
 
+// In place of a loader whose request failed: what went wrong and a way out.
+function paintLoadError(box,error,retry,close){
+  box.innerHTML=`<div class="empty-state"><b>Das hat nicht geklappt</b><span>${escapeHtml(error.message)}</span><p><button type="button" class="primary-button" data-load-retry>Erneut versuchen</button>${close?' <button type="button" class="secondary-button" data-load-close>Schließen</button>':''}</p></div>`;
+  $('[data-load-retry]',box).onclick=retry;
+  if(close)$('[data-load-close]',box).onclick=close;
+}
+// Whatever nobody caught, most of all a click whose request failed, is at least said.
+addEventListener('unhandledrejection',event=>{
+  if(event.reason instanceof Error&&!event.reason.isAuthError)toast(event.reason.message,null,null,'unhandled');
+});
+
 function toast(message, actionLabel, action, key) {
   // A keyed toast replaces its predecessor: five quick "+1" clicks leave one message, not five.
   if(key)$$('.toast',$('#toast-stack')).filter(old=>old.dataset.key===key).forEach(old=>old.remove());
@@ -141,6 +152,31 @@ function toast(message, actionLabel, action, key) {
   node.innerHTML=`<span>${escapeHtml(message)}</span>${actionLabel?`<button>${escapeHtml(actionLabel)}</button>`:''}`;
   if(actionLabel) $('button',node).onclick=async()=>{ await action?.(); node.remove(); };
   $('#toast-stack').append(node); setTimeout(()=>node.remove(),5000);
+}
+
+// An editor that saves each field when it is left redraws itself with the server's answer -- by then
+// the user may be typing in the next field. draw() replaces the fields; the one being typed in
+// gets its text, cursor and focus back.
+function redrawKeepingInput(draw){
+  const active=document.activeElement;
+  if(!active?.matches('input,textarea')||!content.contains(active))return draw();
+  const row=active.closest('[data-variant]'),side=active.closest('[data-deal-side]');
+  const selector=active.id?`#${active.id}`:active.dataset.dealSearch?`[data-deal-search="${active.dataset.dealSearch}"]`
+    :row?`${side?`[data-deal-side="${side.dataset.dealSide}"] `:''}[data-variant="${CSS.escape(row.dataset.variant)}"] input`:null;
+  const typed=active.value,changed=typed!==active.defaultValue,start=active.selectionStart,end=active.selectionEnd;
+  draw();
+  const field=selector&&$(selector,content);
+  if(!field||field===active||field.disabled)return;
+  field.focus();
+  if(changed){
+    field.value=typed;
+    if(field.oninput)field.dispatchEvent(new Event('input'));
+    // The browser reports a change only for what is typed from here on; the text put back counts too.
+    let reported=false;
+    field.addEventListener('change',()=>{reported=true},{once:true});
+    field.addEventListener('blur',()=>{if(!reported&&field.isConnected)field.dispatchEvent(new Event('change'))},{once:true});
+  }
+  if(start!=null)try{field.setSelectionRange(start,end)}catch{}
 }
 
 // A set and "all cards" belong to the game's sets: the phone's "Sets" tab stays lit there.
@@ -212,6 +248,7 @@ function setActiveGame(gameId, persist=true) {
 let renderGeneration=0;
 function renderGuard(){const mine=++renderGeneration;return ()=>mine!==renderGeneration}
 
+let routeVisit=0;
 function routeTo(route, data) {
   renderGeneration++;deckRenderToken++;
   hideDeckImagePreview();closeDeckAddPopup();setDeckCatalogOpen(false);clearTimeout(state.homeBannerTimer);
@@ -220,16 +257,14 @@ function routeTo(route, data) {
   if(route!=='collection'){state.collectionSelection.clear();state.collectionSelectionMode=false}
   state.statsUrl=null;state.statsItems=null;tileFeed?.observer?.disconnect();tileFeed=null;
   state.route=route; document.body.dataset.route=route; setNav(route); window.scrollTo({top:0,behavior:'smooth'});
-  if(route==='dashboard') renderDashboard();
-  if(route==='game') renderGame(data || state.game?.id);
-  if(route==='game-cards') renderAllCards(data || state.game?.id);
-  if(route==='set') renderSet(data || state.set?.id);
-  if(route==='collection') renderCollection();
-  if(route==='watchlist') renderWatchlist();
-  if(route==='decks') renderDeckbuilder();
-  if(route==='sheets') renderSheets();
-  if(route==='settings') renderSettings();
-  if(route==='admin') renderAdmin();
+  const visit=++routeVisit;
+  const render={dashboard:renderDashboard,game:()=>renderGame(data || state.game?.id),'game-cards':()=>renderAllCards(data || state.game?.id),
+    set:()=>renderSet(data || state.set?.id),collection:()=>renderCollection(),watchlist:()=>renderWatchlist(),decks:()=>renderDeckbuilder(),
+    sheets:renderSheets,settings:renderSettings,admin:renderAdmin}[route];
+  Promise.resolve(render?.()).catch(error=>{
+    if(visit!==routeVisit||error.isAuthError)return;
+    if($('.page-loader',content))paintLoadError(content,error,()=>routeTo(route,data));else throw error;
+  });
 }
 
 function initials(name){return name.split(/\s+/).map(x=>x[0]).slice(0,2).join('').toUpperCase()}
@@ -330,7 +365,7 @@ async function doSearch(q){
   if(mine!==searchSequence)return;
   if(!rows.length){wrap.innerHTML='<div class="empty-search"><b>Keine Treffer</b><span>Versuche einen anderen Namen oder eine Nummer.</span></div>';return}
   const groups=Object.groupBy?Object.groupBy(rows,x=>x.game_name):rows.reduce((a,x)=>((a[x.game_name]??=[]).push(x),a),{});
-  wrap.innerHTML=Object.entries(groups).map(([game,items])=>`<div class="search-group-title">${escapeHtml(game).toUpperCase()}</div>${items.map(r=>`<button class="search-result" data-id="${r.identity_id}" data-variant="${r.variant_id}">${finishThumb(r,artUrl(r.variant_id),r.canonical_name,'search-thumb')}<div><b>${escapeHtml(r.canonical_name)}</b><small>${escapeHtml(r.set_name)} · ${escapeHtml(r.collector_number)} · ${r.language} · ${escapeHtml(r.game_id==='lorcana'?lorcanaFinishLabel(r.finish,r.rarity):r.finish)}</small></div><span class="search-price">${r.price==null?"–":money(r.price)}</span></button>`).join('')}`).join('');
+  wrap.innerHTML=Object.entries(groups).map(([game,items])=>`<div class="search-group-title">${escapeHtml(game).toUpperCase()}</div>${items.map(r=>`<button class="search-result" data-id="${r.identity_id}" data-variant="${r.variant_id}">${finishThumb(r,artUrl(r.variant_id),r.canonical_name,'search-thumb')}<div><b>${escapeHtml(r.canonical_name)}</b><small>${escapeHtml(r.set_name)} · ${escapeHtml(r.collector_number)} · ${escapeHtml(r.language)} · ${escapeHtml(r.game_id==='lorcana'?lorcanaFinishLabel(r.finish,r.rarity):r.finish)}</small></div><span class="search-price">${r.price==null?"–":money(r.price)}</span></button>`).join('')}`).join('');
   $$('.search-result',wrap).forEach(el=>el.onclick=()=>{closeOverlay('search-overlay');openCard(el.dataset.id,el.dataset.variant)});
 }
 

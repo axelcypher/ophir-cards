@@ -21,7 +21,7 @@ Rules of `POST /api/collection`:
 - A row is identified by (user, variant, `condition`, `is_graded`, `grade_label`), unique in `collection_entries`. `condition` defaults to `"Near Mint"` and is not validated; `grade_label` is kept only for graded copies.
 - `quantity` wins over `delta`; the result is clamped at 0, and 0 deletes the row.
 - `any_condition` with a negative delta on an ungraded card whose named condition holds no copy takes from the ungraded condition with the most copies (the card tile shows one total but only knows "Near Mint").
-- `price_override` sent -> set (null or empty clears it); not sent -> kept. `notes` is only overwritten when sent. `last_added_at` moves only when the quantity grows.
+- `price_override` sent -> set (null or empty clears it); not sent -> kept. Collection, dashboard, set and card values count these copies at it instead of the market price. `notes` is only overwritten when sent. `last_added_at` moves only when the quantity grows.
 - `request_id` (max 64 chars): a repeat with the same id returns the first answer instead of counting again (table `applied_requests`, rows older than 30 days are pruned on each such request).
 - Errors: 400 for a non-object body or a non-numeric quantity/price, 404 for an unknown variant.
 

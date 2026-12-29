@@ -98,6 +98,7 @@ Adding a migration: a new file with the next number, listed in `MIGRATIONS`; nev
 | 0017 | shared sign-in subject | `users.auth_subject` (`TEXT NOT NULL DEFAULT ''`, unique where not empty): the master's account id a slave account is linked to (see [shared-auth.md](shared-auth.md)). |
 | 0018 | login failures | `login_failures` (`ip`, `username`, `failed_at`): failed password sign-ins of the last 15 minutes, for the login throttle (see [auth.md](auth.md)). |
 | 0019 | account numbers are not reused | Rebuilds `users` with `id INTEGER PRIMARY KEY AUTOINCREMENT`; the next number leaves a gap of 1000 for numbers freed before. |
+| 0020 | password change time | `users.password_changed_at` (Unix seconds, 0 = never): sign-ins made before it no longer count (see [shared-auth.md](shared-auth.md)). |
 
 ## Dependencies
 

@@ -1,4 +1,6 @@
 """The per-game rules live in ophir_cards/games; the rest of the app only asks the registry."""
+import json
+import math
 import re
 from pathlib import Path
 
@@ -136,3 +138,37 @@ def test_deck_builder_refuses_what_the_game_refuses(client):
     assert "Ember (PL8)" in names and "Sparky" in names
     assert not any(item["card_type"] == "Box Topper" for item in client.get("/api/deckbuilder/catalog?game_id=vcard&limit=200").get_json()["cards"])
     assert client.post("/api/collection", json={"variant_id": EMBER8, "delta": 1}).status_code == 200
+
+
+def deck_card(name, quantity=4, zone="main", rules_text="", card_type="Character", **attributes):
+    return {"canonical_name": name, "collector_number": name, "quantity": quantity, "zone": zone, "rules_text": rules_text, "card_type": card_type,
+            "set_type": "Booster Set", "attributes": json.dumps(attributes)}
+
+
+@pytest.mark.parametrize("text, copies", [
+    ("", 4), ("Draw 2 cards. You may have this character enter play exerted.", 4),
+    ("LIMITLESS APPLICATIONS You may have any number of\ncards named Microbots in your deck.", math.inf),
+    ("You may have\nup to 99 copies of Dalmatian Puppy - Tail Wagger\nin your deck.", 99),
+    ("PERFECT PAIR You may only have 2 copies of The Glass\nSlipper in your deck.", 2),
+    ("Under the rules of this game, you may have any number of this card in your deck.", math.inf),
+    ("Extra You may include any number of this holomem in the deck", math.inf), ("このカードはデッキに何枚でも入れる事ができる。", math.inf),
+])
+def test_a_card_may_name_its_own_copy_limit(text, copies):
+    assert games.base.copies_allowed(text) == copies
+
+
+def test_lorcana_decks_follow_the_formats_colours_and_card_texts():
+    legal, rotated = {"Core": {"allowed": True}, "Infinity": {"allowed": True}}, {"Core": {"allowed": False}, "Infinity": {"allowed": True}}
+    cards = [deck_card("Microbots", 48, rules_text="You may have any number of cards named Microbots in your deck.", color="Amber", allowedInFormats=legal),
+             deck_card("Two", color="Amber-Steel", allowedInFormats=legal), deck_card("Steel", color="Steel", allowedInFormats=legal), deck_card("Old", color="Amber", allowedInFormats=rotated)]
+    check = game("lorcana").validate_deck
+    assert check({"format_id": "infinity"}, cards, {"main": 60}) == ([], [])
+    assert check({"format_id": "core"}, cards, {"main": 60}) == (["Old ist im Core-Format nicht legal."], [])
+    third = [*cards, deck_card("Ruby", 5, color="Amethyst-Ruby", allowedInFormats=legal)]
+    assert check({"format_id": "infinity"}, third, {"main": 65})[0] == ["Das Deck enthält mehr als 2 Tintenfarben.", "Ruby: maximal 4 Exemplare erlaubt."]
+
+
+def test_a_two_colour_leader_goes_with_cards_of_either_colour():
+    leader = deck_card("L", 1, "leader", card_type="Leader", color="Red/Green")
+    cards = [leader, deck_card("R", 25, rules_text="you may have any number of this card in your deck.", color="Red"), deck_card("G", color="Green"), deck_card("B", color="Blue"), deck_card("RB", color="Blue/Red")]
+    assert game("one-piece").validate_deck({}, cards, {"leader": 1, "main": 50}) == ([], ["1 Karten entsprechen nicht der Leader-Farbe Green/Red."])

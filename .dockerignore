@@ -3,7 +3,18 @@
 __pycache__
 *.pyc
 .DS_Store
-ophir-cards.db
+# Secrets and data that the README's setup and a local run put into this directory
+.env
+oauth.json
+*.db
+*.db-*
+*.db.before-migration-*
+*.lock
+price-cache/
+card-*/
+sheet-backgrounds/
+sheet-renders/
+ebay-photos/
 
 tests
 pytest.ini

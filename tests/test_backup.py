@@ -1,5 +1,5 @@
 """Export, restore and import-undo: the paths a collection backup depends on."""
-from conftest import BOOST, EMBER8, EMBER8_HOLO, TIDE8, query, stored_collection
+from conftest import BOOST, EMBER8, EMBER8_HOLO, TIDE8, ophir_cards, query, stored_collection
 
 
 def fill_collection(client):
@@ -227,3 +227,13 @@ def test_undo_restores_last_added(client):
         assert query("SELECT last_added_at t FROM collection_entries")[0]["t"] != "2025-04-02T11:00:00+00:00"
         client.post(f"/api/import/{operation['operation_id']}/undo")
         assert query("SELECT quantity q,last_added_at t FROM collection_entries") == [{"q": 1, "t": "2025-04-02T11:00:00+00:00"}], url
+
+
+def test_replacing_adds_up_the_lines_of_one_card(client, monkeypatch):
+    client.post("/api/collection", json={"variant_id": EMBER8, "quantity": 5})
+    matched = {"status": "matched", "match": {"variant_id": EMBER8}, "condition": "Near Mint"}
+    monkeypatch.setattr(ophir_cards.backup, "parse_import", lambda *args: [matched | {"quantity": 2}, matched | {"quantity": 1}])
+    operation = client.post("/api/import/apply", json={"game_id": "vcard", "strategy": "replace"}).get_json()["operation_id"]
+    assert query("SELECT quantity FROM collection_entries") == [{"quantity": 3}]
+    client.post(f"/api/import/{operation}/undo")
+    assert query("SELECT quantity FROM collection_entries") == [{"quantity": 5}]

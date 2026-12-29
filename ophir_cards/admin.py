@@ -16,7 +16,7 @@ from .games import GAMES
 from .web import admin_required, app, db, user_id
 from .schema import default_provider_code, ensure_user_lists
 from .auth import oauth_environment, resolve_oauth_config
-from .shared_auth import refuse_when_slave
+from .shared_auth import password_change, refuse_when_slave
 from .sheets import remove_user_backgrounds
 from .ebay_photos import remove_user_photos
 
@@ -115,8 +115,8 @@ def admin_update_user(target_id):
             fields.append(f"{key}=?")
             values.append(value)
     if p.get("password"):
-        fields.append("password_hash=?")
-        values.append(generate_password_hash(str(p["password"])))
+        fields += ["password_hash=?", "password_changed_at=?"]
+        values += [generate_password_hash(str(p["password"])), password_change(target_id)]
     if p.get("unlink_oauth"):
         fields += ["oauth_provider=''", "oauth_subject=''"]
     if not fields:

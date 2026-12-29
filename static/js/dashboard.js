@@ -1,6 +1,21 @@
 // Dashboard: totals, banner, recent additions.
 
 function renderDashboard(){
+  paintDashboard();
+  refreshDashboardNumbers();
+}
+
+// The numbers come from state.boot, which is as old as the last page load. They are on screen at
+// once and are drawn again when the server knows newer ones -- only they, the reel keeps running.
+async function refreshDashboardNumbers(){
+  let games;
+  try{({games}=await api('/api/bootstrap'))}catch{return}
+  if(serverUnreachable||JSON.stringify(games)===JSON.stringify(state.boot.games))return; // an answer from the offline store is not newer
+  state.boot.games=games;state.game=games.find(game=>game.id===state.activeGameId)||games[0];
+  if(state.route==='dashboard')paintDashboard(true);
+}
+
+function paintDashboard(numbersOnly=false){
   const games=state.boot.games;
   const activeGame=games.find(game=>game.id===state.activeGameId)||games[0];
   const totalValue=activeGame?.value||0,copies=activeGame?.copies||0,unique=activeGame?.unique_cards||0;
@@ -9,7 +24,7 @@ function renderDashboard(){
     {label:'Karten',value:copies},
     {label:'Varianten',value:unique},
   ],{className:'dashboard-summary',columns:3,mobileColumns:3});
-  content.innerHTML=`<div class="dashboard-shell">
+  const html=`<div class="dashboard-shell">
     <section class="dashboard-hero">
       <div class="hero-top">
         <div class="hero-copy"><h1>Willkommen zurück, ${escapeHtml(state.boot.user.display_name.split(' ')[0])}.</h1><p>Deine Sammlung wächst. Hier siehst du ihren aktuellen Stand über alle Spiele hinweg.</p></div>
@@ -32,7 +47,7 @@ function renderDashboard(){
       </section>
     </section>
     <section class="game-grid">${games.map(g=>`
-      <button class="game-tile" data-game="${g.id}" style="--accent:${g.accent}">
+      <button class="game-tile" data-game="${g.id}" style="--accent:${escapeHtml(g.accent)}">
         <div class="game-visual"><img class="game-logo" src="${APP_BASE}/game-logo/${g.id}" alt="${escapeHtml(g.name)} Logo"></div>
         <div class="game-info">
           <div class="game-main-stat"><b>${money(g.value)}</b><span>Sammlungswert</span></div>
@@ -42,8 +57,13 @@ function renderDashboard(){
       </button>`).join('')}</section>
     <button type="button" class="dashboard-account-button" data-dashboard-route="settings">Einstellungen</button>
   </div>`;
+  if(numbersOnly){
+    const fresh=document.createElement('template');fresh.innerHTML=html;
+    for(const part of ['.dashboard-summary','.dashboard-quick-nav','.game-grid'])$(part,content)?.replaceWith($(part,fresh.content));
+  }else content.innerHTML=html;
   $$('[data-game]',content).forEach(el=>el.onclick=()=>{setActiveGame(el.dataset.game);routeTo('game',el.dataset.game)});
   $$('[data-dashboard-route]',content).forEach(el=>el.onclick=()=>{const route=el.dataset.dashboardRoute;routeTo(route,route==='game'?state.activeGameId:undefined)});
+  if(numbersOnly)return;
   const bannerTrack=$('#home-banner-track');
   bannerTrack.addEventListener('click',e=>{const card=e.target.closest('.banner-card');if(card)openCard(card.dataset.identity,card.dataset.variant)});
   // The reel waits while a mouse pointer rests on it. Set from pointer events, not with :hover --
@@ -58,7 +78,7 @@ function renderDashboard(){
 const bannerDuration=cards=>Math.max(30,cards.length*3.5);
 
 function bannerCard(c,accent){
-  return `<div class="banner-card" style="--accent:${accent}" data-identity="${c.identity_id}" data-variant="${c.variant_id}"><div class="banner-card-art card-finish-frame ${finishPresentation(c).effect}"><img loading="eager" decoding="async" src="${artUrl(c.variant_id)}" alt="${escapeHtml(c.canonical_name)}"></div><div class="banner-card-meta"><b title="${escapeHtml(c.canonical_name)}">${escapeHtml(c.canonical_name)}</b><span>${price(c.price)}</span></div></div>`;
+  return `<div class="banner-card" style="--accent:${escapeHtml(accent)}" data-identity="${c.identity_id}" data-variant="${c.variant_id}"><div class="banner-card-art card-finish-frame ${finishPresentation(c).effect}"><img loading="eager" decoding="async" src="${artUrl(c.variant_id)}" alt="${escapeHtml(c.canonical_name)}"></div><div class="banner-card-meta"><b title="${escapeHtml(c.canonical_name)}">${escapeHtml(c.canonical_name)}</b><span>${price(c.price)}</span></div></div>`;
 }
 
 function preloadBannerImages(slides){

@@ -1,6 +1,7 @@
 """Reading back from eBay when something goes wrong on the way: a failed call must not end listings,
 empty prices, or book a sale twice, and one account's trouble must not reach the others."""
 import re
+import threading
 
 import pytest
 import requests
@@ -189,3 +190,30 @@ def test_a_sale_that_came_back_with_the_backup_is_not_booked_again(client, admin
     for _ in range(2):
         admin.post("/api/ebay/listings/sync")
         assert (copies(2), len(admin.get("/api/deals").get_json()["deals"])) == (1, 2)
+
+
+def test_two_syncs_at_once_book_a_sale_once(client, configured, monkeypatch):
+    """The second one starts while the first is already booking."""
+    client.post("/api/collection", json={"variant_id": EMBER8, "quantity": 5})
+    connection = background_connection()
+    connection.execute("INSERT INTO ebay_listings(user_id,item_id,variant_id,title,url,synced_at) VALUES(1,'111',?,'Ember PL8','','2026-12-01T10:00:00+00:00')", (EMBER8,))
+    connection.execute("INSERT INTO ebay_sales(user_id,item_id,transaction_id,title,quantity,price,currency,buyer,sold_at) VALUES(1,'111','t-1','Ember PL8',1,5,'EUR','kim','2026-12-01T10:00:00.000Z')")
+    connection.commit()
+    original, second = ophir_cards.ebay.on_connection, []
+
+    def book_meanwhile():
+        other = background_connection()
+        ophir_cards.ebay.deals_from_sales(other, 1)
+        other.close()
+
+    def overtaken(lent):
+        if not second:
+            second.append(threading.Thread(target=book_meanwhile))
+            second[0].start()
+            second[0].join(0.5)   # without the lock it is through by now, with it it waits
+        return original(lent)
+    monkeypatch.setattr(ophir_cards.ebay, "on_connection", overtaken)
+    ophir_cards.ebay.deals_from_sales(connection, 1)
+    second[0].join()
+    connection.close()
+    assert query("SELECT COUNT(*) n FROM deals") == [{"n": 1}] and copies(1) == 4

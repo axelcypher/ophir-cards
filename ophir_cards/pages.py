@@ -7,7 +7,7 @@ from flask import jsonify, render_template, request, send_file
 from .config import PUBLIC_DIR, jload
 from .games import game as game_rules
 from .web import app, compress_file, db, derived_from_file, login_required, user_id
-from .prices import latest_price_sql, latest_prices
+from .prices import copies_value_sql, latest_price_sql, latest_prices
 from .auth import resolve_oauth_config
 from . import config
 from .shared_auth import auth_base
@@ -74,7 +74,7 @@ def collection_figures(uid, shown_language):
     rows = db().execute(
         f"""WITH shown(game_id, language) AS (VALUES {','.join('(?,?)' for _ in shown_language)})
             SELECT v.game_id, COALESCE(SUM(c.quantity),0) copies, COUNT(DISTINCT CASE WHEN c.quantity>0 THEN v.id END) unique_cards,
-              COALESCE(SUM(c.quantity * {latest_price_sql('v')}),0) value
+              COALESCE(SUM({copies_value_sql()}),0) value
             FROM collection_entries c JOIN variants v ON v.id=c.variant_id
             JOIN printings p ON p.id=v.printing_id JOIN shown ON shown.game_id=v.game_id
             WHERE c.user_id=? AND (shown.language IS NULL OR p.language=shown.language)

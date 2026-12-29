@@ -11,6 +11,7 @@ everywhere:
 - slave: the cookie names an account of the master. The matching account here is found, linked
   or created, and takes the master's name, email and role.
 """
+import time
 from urllib.parse import quote, urlencode
 
 from flask import abort, g, jsonify, redirect, request, session
@@ -20,7 +21,7 @@ import ophir_auth
 from . import config
 from .config import now_iso
 from .schema import ensure_user_lists
-from .web import app, db
+from .web import app, db, user_id
 
 if config.AUTH_MODE not in ophir_auth.MODES:
     raise SystemExit(f"OPHIR_AUTH_MODE must be one of {', '.join(ophir_auth.MODES)}, not {config.AUTH_MODE!r}.")
@@ -83,6 +84,16 @@ def refuse_when_slave():
     return None
 
 
+def password_change(account_id):
+    """The time to store as users.password_changed_at when setting an account's password: every
+    sign-in made before it ends, except the one that changes its own password."""
+    now = int(time.time())
+    if account_id == user_id():
+        session["signed_in_at"] = now
+        g.shared_age = None   # renew_shared_cookie signs the host-wide sign-in again
+    return now
+
+
 def local_account(identity):
     """This app's account id for a person signed in at the master: the account linked to them,
     else an unlinked one with their email or username (linked from now on), else a new one without
@@ -131,15 +142,18 @@ def sign_in_from_shared_cookie():
     max_age = ophir_auth.MASTER_MAX_AGE_SECONDS if config.AUTH_MODE == "master" else ophir_auth.FRESH_SECONDS
     identity, age = ophir_auth.read(app.config["SECRET_KEY"], request.cookies.get(ophir_auth.COOKIE), max_age)
     g.shared_identity, g.shared_age = identity, age
+    signed_in_at = round(time.time() - age) if identity else 0
     if config.AUTH_MODE == "master":
         uid = int(identity["sub"]) if identity and identity["sub"].isdigit() else None
+        if uid is not None and db().execute("SELECT 1 FROM users WHERE id=? AND password_changed_at>?", (uid, signed_in_at)).fetchone():
+            uid = None
     else:
         uid = local_account(identity) if identity else None
     if uid is None:
         if "user_id" in session:
             session.pop("user_id")
-    elif session.get("user_id") != uid:
-        session["user_id"] = uid
+    elif (session.get("user_id"), session.get("signed_in_at")) != (uid, signed_in_at):
+        session["user_id"], session["signed_in_at"] = uid, signed_in_at
     # Only now may renew_shared_cookie trust session["user_id"]: a session cookie can still name
     # someone who has signed out since, and a request stopped earlier (by this 404 or by another
     # hook, such as a refused cross-site write) must not hand that out as a new sign-in.

@@ -1,6 +1,6 @@
 """The overviews that add up a whole game at once: the set overview, the dashboard's reel and
 recent additions, the deck builder's catalogue pages."""
-from conftest import BOOST, ELSA, EMBER8, EMBER8_HOLO, EMBER9, SPARK_SET_TWO, TIDE8, query
+from conftest import BOOST, ELSA, EMBER8, EMBER8_HOLO, EMBER9, SPARK_SET_TWO, TIDE8, ophir_cards, query
 
 
 def observe(variant_id, amount, observed_at="2026-01-01T06:00:00+00:00"):
@@ -180,3 +180,14 @@ def test_the_dashboard_counts_each_game_in_its_own_language(client):
     client.post("/api/settings", json={"defaultLanguages": {"vcard": "DE", "lorcana": "EN"}})
     shown = figures()
     assert shown == {game_id: {"lorcana": (2, 1, 15.0)}.get(game_id, (0, 0, 0)) for game_id in shown}
+
+
+def test_copies_with_a_price_of_their_own_count_at_it_everywhere(client):
+    observe(EMBER8, 5)
+    add(client, EMBER8, 2)
+    client.post("/api/collection", json={"variant_id": EMBER8, "quantity": 1, "is_graded": True, "grade_label": "PSA 10", "price_override": 500})
+    assert client.get("/api/collection?game_id=vcard").get_json()["stats"]["value"] == 510
+    game, = (game for game in client.get("/api/bootstrap").get_json()["games"] if game["id"] == "vcard")
+    assert game["value"] == 510
+    with ophir_cards.app.app_context():
+        assert ophir_cards.catalog.set_statistics("vcard", 1)["vcard-test"]["value"] == 510

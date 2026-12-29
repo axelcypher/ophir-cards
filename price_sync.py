@@ -908,6 +908,9 @@ def synchronize(if_needed=False, dry_run=False) -> dict:
             row["id"]: row["cardmarket_game_id"] for row in connection.execute("SELECT id, cardmarket_game_id FROM games")
             if row["cardmarket_game_id"] is not None
         }
+        # {(provider, game): why}. A source that fails keeps its stored prices; the others are
+        # imported all the same, and the run ends with an error that names what is missing.
+        failed = {}
         payloads = {}
         for game_id in cardmarket_game_ids:
             number = cardmarket_numeric_ids.get(game_id)
@@ -915,11 +918,25 @@ def synchronize(if_needed=False, dry_run=False) -> dict:
                 continue  # assigned to Cardmarket, but no Cardmarket-side numeric id configured for it yet (admin UI: games.cardmarket_game_id)
             product_url = f"{CARDMARKET_BASE}/productList/products_singles_{number}.json"
             guide_url = f"{CARDMARKET_BASE}/priceGuide/price_guide_{number}.json"
-            payloads[game_id] = (product_url, guide_url, fetch_json(product_url), fetch_json(guide_url))
+            try:
+                payloads[game_id] = (product_url, guide_url, fetch_json(product_url), fetch_json(guide_url))
+            except Exception as error:
+                failed[(PROVIDER_ID, game_id)] = f"{type(error).__name__}: {error}"
         tcgplayer_payloads = tcgplayer_version = tcgplayer_observed = None
         if hololive_tcgcsv:
-            tcgplayer_payloads, tcgplayer_version, tcgplayer_observed = load_tcgplayer_hololive()
-        rates = ecb_rates()
+            try:
+                tcgplayer_payloads, tcgplayer_version, tcgplayer_observed = load_tcgplayer_hololive()
+            except Exception as error:
+                failed[("tcgplayer", "hololive")] = f"{type(error).__name__}: {error}"
+                hololive_tcgcsv = False
+        try:
+            rates = ecb_rates()
+        except Exception as error:
+            rates = (metadata_value(connection, "price_sync_versions") or {}).get("exchange_rates")
+            if not rates:
+                raise
+            failed[("ecb", None)] = f"{type(error).__name__}: {error}"
+        now = datetime.now(timezone.utc).isoformat()
         versions = {game: {"products": data[2].get("createdAt"), "prices": data[3].get("createdAt")} for game, data in payloads.items()}
         if hololive_tcgcsv:
             versions["hololive_en"] = tcgplayer_version
@@ -927,6 +944,9 @@ def synchronize(if_needed=False, dry_run=False) -> dict:
             versions["hololive_jp"] = {"date": local_today().isoformat()}
         versions["exchange_rates"] = rates
 
+        for provider, game_id in failed:
+            if game_id:
+                versions[game_id if provider == PROVIDER_ID else "hololive_en"] = {"incomplete": now}   # never equal: tried again next time
         if if_needed and metadata_value(connection, "price_sync_versions") == versions:
             result = metadata_value(connection, "price_sync_counts", {})
             result["skipped"] = "Die täglichen Marktdateien sind bereits importiert."
@@ -1008,31 +1028,43 @@ def synchronize(if_needed=False, dry_run=False) -> dict:
         # A provider format change must never silently erase working mappings.
         # Each floor only applies to a game/method actually dispatched this run --
         # a game an admin unassigns from a method must not trip its old floor.
-        if "lorcana" in cardmarket_game_ids and counts["lorcana_cardmarket_mappings"] < 5000:
-            raise RuntimeError(f"Cardmarket-Matching (Lorcana) unter Sicherheitsgrenze: {dict(counts)}")
-        if "one-piece" in cardmarket_game_ids:
+        below = {}
+        if "lorcana" in payloads and counts["lorcana_cardmarket_mappings"] < 5000:
+            below[(PROVIDER_ID, "lorcana")] = f"Cardmarket-Matching (Lorcana) unter Sicherheitsgrenze: {dict(counts)}"
+        if "one-piece" in payloads:
             if counts["one-piece_cardmarket_mappings"] < 400:
-                raise RuntimeError(f"Cardmarket-Matching (One Piece) unter Sicherheitsgrenze: {dict(counts)}")
-            if counts["one-piece_cardmarket_en_mappings"] < 400 or counts["one-piece_cardmarket_jp_mappings"] < 400:
-                raise RuntimeError(f"Sprachgetrenntes One-Piece-Matching unter Sicherheitsgrenze: {dict(counts)}")
+                below[(PROVIDER_ID, "one-piece")] = f"Cardmarket-Matching (One Piece) unter Sicherheitsgrenze: {dict(counts)}"
+            elif counts["one-piece_cardmarket_en_mappings"] < 400 or counts["one-piece_cardmarket_jp_mappings"] < 400:
+                below[(PROVIDER_ID, "one-piece")] = f"Sprachgetrenntes One-Piece-Matching unter Sicherheitsgrenze: {dict(counts)}"
         if hololive_tcgcsv and counts["hololive_tcgplayer_mappings"] < 500:
-            raise RuntimeError(f"Hololive-Matching unter Sicherheitsgrenze: {dict(counts)}")
+            below[("tcgplayer", "hololive")] = f"Hololive-Matching unter Sicherheitsgrenze: {dict(counts)}"
         # Games without a bespoke matcher above have no hand-tuned absolute floor
         # (their catalogue size is unknown in advance), so use a proportional one
         # instead: below half of their priceable variants matched is treated as a
         # broken run (wrong cardmarket_game_id, or a naming convention the generic
         # matcher can't handle) rather than silently persisting a sparse result.
-        for game_id in cardmarket_game_ids - set(CARDMARKET_MATCHERS):
+        for game_id in set(payloads) - set(CARDMARKET_MATCHERS):
             variants_seen = (audits.get(game_id) or {}).get("variants_seen") or 0
             matched = counts[f"{game_id}_cardmarket_mappings"]
             if variants_seen and matched < 0.5 * variants_seen:
-                raise RuntimeError(
+                below[(PROVIDER_ID, game_id)] = (
                     f"Generisches Cardmarket-Matching für {game_id} unter Sicherheitsgrenze: "
                     f"{matched}/{variants_seen} Varianten zugeordnet"
                 )
+        for provider, game_id in below:
+            versions[game_id if provider == PROVIDER_ID else "hololive_en"] = {"incomplete": now}
+            for key in [key for key in counts if key.startswith(f"{game_id}_{provider}_")]:
+                del counts[key]
+        dropped = {(mapping["provider_id"], mapping["variant_id"]) for mapping in all_mappings if (mapping["provider_id"], mapping["game_id"]) in below}
+        all_mappings = [mapping for mapping in all_mappings if (mapping["provider_id"], mapping["game_id"]) not in below]
+        observation_rows = [row for row in observation_rows if (row[1], row[0]) not in dropped]
+        failed.update(below)
+        problems = "; ".join(f"{provider}{f' ({game_id})' if game_id else ''}: {reason}" for (provider, game_id), reason in failed.items())
+        if failed and not observation_rows:
+            raise RuntimeError(problems)
         result = {"counts": dict(counts), "versions": versions, "audits": audits}
         if dry_run:
-            return result
+            return {**result, "failed": problems} if failed else result
 
         matched_at = datetime.now(timezone.utc).isoformat()
         # Read before the transaction: going through the whole history takes about a second, and
@@ -1050,7 +1082,9 @@ def synchronize(if_needed=False, dry_run=False) -> dict:
         if yuyutei_success:
             providers_to_replace.append("yuyutei")
         placeholders = ",".join("?" for _ in providers_to_replace)
-        connection.execute(f"DELETE FROM marketplace_products WHERE provider_id IN ({placeholders})", providers_to_replace)
+        kept = [key for key in failed if key[1]]
+        connection.execute(f"DELETE FROM marketplace_products WHERE provider_id IN ({placeholders})" + " AND NOT (provider_id=? AND game_id=?)" * len(kept),
+                           [*providers_to_replace, *(value for key in kept for value in key)])
         connection.execute("DELETE FROM price_observations WHERE provider_id='optcgapi'")
         connection.executemany(
             """INSERT INTO marketplace_products
@@ -1102,6 +1136,8 @@ def synchronize(if_needed=False, dry_run=False) -> dict:
         except sqlite3.Error as error:
             connection.rollback()
             print(f"WARN Preishistorie konnte nicht verdichtet werden: {error}", file=sys.stderr, flush=True)
+        if failed:
+            raise RuntimeError(f"Nur ein Teil der Preise ist neu: {problems}")
         result.pop("audits", None)
         return result
     except Exception:

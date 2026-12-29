@@ -140,7 +140,7 @@ function paintDeal(deal){
     <div class="deal-events"><div class="sheet-section-head"><b>Verlauf</b></div>${deal.events.map(event=>`<div class="deal-event"><span>${escapeHtml(dealDate(event.at))} ${escapeHtml(new Date(event.at).toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'}))}</span><b>${DEAL_EVENTS[event.kind]||escapeHtml(event.kind)}</b>${event.detail?`<small>${escapeHtml(event.detail)}</small>`:''}</div>`).join('')}</div>
   </div>`;
   const path=`/api/deals/${deal.id}`;
-  const apply=async(request)=>{try{paintDeal(await request)}catch(error){toast(error.message)}};
+  const apply=async(request)=>{try{const changed=await request;redrawKeepingInput(()=>paintDeal(changed))}catch(error){toast(error.message)}};
   const patch=change=>apply(api(path,{method:'PATCH',body:JSON.stringify(change)}));
   $('#deal-back').onclick=()=>{state.dealId=null;sheetView.tab='sales';renderSheets()};
   for(const [selector,field] of [['#deal-partner','partner'],['#deal-platform','platform'],['#deal-url','url'],['#deal-note','note'],['#deal-money-in','money_in'],['#deal-money-out','money_out'],['#deal-shipping','shipping']])

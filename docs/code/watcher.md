@@ -69,7 +69,7 @@ All are `@login_required` and scoped to the session user.
 | POST | `/api/communities/<id>/check` | Read the subreddit now; same 429/502 rules as for posts. |
 | GET | `/api/inbox` | Up to 200 entries, newest first, with sheet name/kind and post URL/title. Default only `new`; `state=all` includes done ones; optional `game_id`. Also returns the total `new` count. |
 | PATCH | `/api/inbox/<id>` | `{state: new|done}`. |
-| POST | `/api/inbox/done` | Mark everything new as done, or only that of one post (`post_id`, all the user's links to the same post). |
+| POST | `/api/inbox/done` | Mark everything new as done, or only that of one post (`post_id`, all the user's links to the same post) or one game (`game_id`, what the inbox's button sends). |
 
 ## Dependencies
 

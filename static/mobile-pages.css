@@ -3,7 +3,7 @@
    This file only targets application chrome and #content, which is a sibling
    of every overlay/modal in index.html. */
 
-.mobile-profile-button,.mobile-topbar-title,.dashboard-account-button { display:none; }
+.mobile-profile-button,.mobile-topbar-title,.dashboard-account-button,.settings-card-phone-account { display:none; }
 .deck-catalog-open-button,.deck-catalog-close,.deck-catalog-backdrop { display:none; }
 .mobile-filter-shell,.mobile-filter-body { display:contents; }
 .mobile-filter-toggle { display:none; }
@@ -980,4 +980,10 @@
   body.dark.mobile-modern .content .admin-row-actions { width:100%; }
   body.dark.mobile-modern .content .admin-row-actions>.secondary-button { flex:1 1 0;min-width:0;padding-inline:10px;white-space:nowrap; }
   body.dark.mobile-modern .content .admin-row-actions>.icon-button { position:absolute;top:10px;right:10px; }
+}
+
+/* Without the sidebar, signing out and the admin view are reached from the settings. */
+@media (max-width:760px) {
+  body.dark.mobile-modern .content .settings-card-phone-account { display:block; }
+  body.dark.mobile-modern .content .settings-card-phone-account .user-settings-actions { flex-direction:column;gap:10px;margin:0;padding:0;border:0; }
 }

@@ -220,11 +220,15 @@
 .card-tilt-zone.is-webgl-active .foil-fx-b {
   opacity: 0;
 }
+/* No mask while the layer is hidden: the browser would load it (and the server compute it) for
+   every foil tile all the same. */
 .foil-fx-c {
+  --foil-mask: none;
   opacity: 0;
   transition: opacity .3s ease-out;
 }
 .card-tilt-zone.is-parallax-active .foil-fx-c {
+  --foil-mask: inherit;
   opacity: 1;
 }
 .card-finish-frame.finish-foil .foil-fx-c,

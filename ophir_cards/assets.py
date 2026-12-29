@@ -3,6 +3,7 @@
 import math
 import os
 import re
+import time
 import xml.sax.saxutils as xml_escape
 from pathlib import Path
 from urllib.request import Request, urlopen
@@ -111,9 +112,21 @@ def set_visual_version(set_row) -> str:
     return f"public-{stat.st_mtime_ns:x}-{stat.st_size:x}"
 
 
+SET_VISUAL_RETRY_SECONDS = 24 * 3600
+
+
+def visual_recently_missed(miss_path):
+    try:
+        return time.time() - miss_path.stat().st_mtime < SET_VISUAL_RETRY_SECONDS
+    except OSError:
+        return False
+
+
 @app.get("/set-logo/<set_id>")
 @login_required
-def set_logo(set_id):
+def set_logo(set_id, fetch=True):
+    """The set's visual, else its wordmark. `fetch`: whether a missing one is looked for at the
+    publisher -- not for the visitors of a shared profile, who could keep every thread waiting."""
     set_row = db().execute("SELECT id,game_id,code,name FROM sets WHERE id=?", (set_id,)).fetchone()
     if not set_row:
         return Response(status=404)
@@ -129,10 +142,14 @@ def set_logo(set_id):
     safe_id = re.sub(r"[^A-Za-z0-9_.-]", "_", set_id)
     data_path = IMAGE_CACHE / f"set-{safe_id}.img"
     mime_path = IMAGE_CACHE / f"set-{safe_id}.mime"
+    miss_path = IMAGE_CACHE / f"set-{safe_id}.miss"
     try:
         if data_path.exists() and mime_path.exists():
             payload, content_type = data_path.read_bytes(), mime_path.read_text().strip()
+        elif not fetch or visual_recently_missed(miss_path):
+            raise RuntimeError("not in the cache")
         else:
+            miss_path.touch()   # before the lookup: requests meanwhile do not start another one
             source_url = remote_set_visual(set_row)
             if not source_url:
                 raise RuntimeError("no official set visual published")
@@ -142,6 +159,7 @@ def set_logo(set_id):
                 raise RuntimeError("invalid set visual response")
             data_path.write_bytes(payload)
             mime_path.write_text(content_type)
+            miss_path.unlink(missing_ok=True)
         return Response(payload, mimetype=content_type, headers={"Cache-Control":"public, max-age=604800", "X-Logo-Source":"official-set-provider-cache"})
     except Exception as error:
         app.logger.info("Set visual fallback for %s: %s", set_id, error)

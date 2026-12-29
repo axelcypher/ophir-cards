@@ -253,8 +253,11 @@ def login_required(view):
     @wraps(view)
     def wrapped(*args, **kwargs):
         # The cookie is only a claim: an account an admin has deleted must stop working at once,
-        # not when its session cookie happens to be dropped.
-        if session.get("user_id") and not db().execute("SELECT 1 FROM users WHERE id=?", (session["user_id"],)).fetchone():
+        # not when its session cookie happens to be dropped. Neither does a sign-in from before the
+        # last password change count any more.
+        if session.get("user_id") and not db().execute(
+            "SELECT 1 FROM users WHERE id=? AND password_changed_at<=?", (session["user_id"], session.get("signed_in_at", 0)),
+        ).fetchone():
             session.clear()
         if not session.get("user_id"):
             if request.path.startswith("/api/"):

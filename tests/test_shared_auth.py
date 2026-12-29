@@ -1,6 +1,8 @@
 """Shared sign-in of the Ophir apps on one host (OPHIR_AUTH_MODE, ophir_cards/shared_auth.py): the
 master signs people in under /auth and hands the sign-in to the slaves in the cookie ophir_auth."""
 
+import time
+
 import pytest
 
 import ophir_auth
@@ -187,3 +189,32 @@ def test_the_sso_button_keeps_where_the_sign_in_ends(mode, monkeypatch):
     monkeypatch.setattr(ophir_cards.auth, "resolve_oauth_config", lambda: config)
     page = ophir_cards.app.test_client().get("/login?next=/figures/", base_url=AUTH).get_data(as_text=True)
     assert 'href="/auth/oauth/login?next=/figures/"' in page or 'href="/auth/oauth/login?next=%2Ffigures%2F"' in page
+
+
+# ---- A changed password ------------------------------------------------------------------------
+
+def sign_in(monkeypatch, seconds_ago=60):
+    client, now = ophir_cards.app.test_client(), time.time()
+    with monkeypatch.context() as patch:
+        patch.setattr(time, "time", lambda: now - seconds_ago)
+        client.post("/login", data=dict(zip(("username", "password"), DEMO)))
+    assert client.get("/api/bootstrap").status_code == 200
+    return client
+
+
+@pytest.mark.parametrize("auth_mode", ["standalone", "master"])
+def test_a_changed_password_ends_every_other_sign_in(mode, monkeypatch, auth_mode):
+    mode(auth_mode)
+    here, lost, waiting = (sign_in(monkeypatch) for _ in range(3))
+    assert here.post("/api/account/password", json={"current_password": DEMO[1], "new_password": "ein-neues-passwort"}).status_code == 200
+    assert here.get("/api/bootstrap").status_code == 200, "the device that changed it stays signed in"
+    assert lost.get("/api/bootstrap").status_code == 401
+    if auth_mode == "master":
+        assert shared_cookie(waiting.get("/auth/login", base_url="http://localhost")) in (None, ""), "the sign-in page renews no outdated sign-in"
+    assert waiting.get("/api/bootstrap").status_code == 401
+
+
+def test_a_password_set_by_an_admin_ends_the_accounts_sign_ins(admin, monkeypatch):
+    client = sign_in(monkeypatch)
+    assert admin.patch(f"/api/admin/users/{demo_id()}", json={"password": "ein-neues-passwort"}).status_code == 200
+    assert client.get("/api/bootstrap").status_code == 401 and admin.get("/api/bootstrap").status_code == 200

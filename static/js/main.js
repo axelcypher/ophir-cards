@@ -249,7 +249,7 @@ function wireGlobalEvents(){
         ?await post('/api/import/json/apply',{collection:importJsonData||[],...importJsonExtras,strategy})
         :await post('/api/import/apply',{game_id:$('#import-game').value,language:$('#import-language').value,condition:$('#import-condition').value,text:$('#import-text').value,strategy});
       const restored=[r.decks_restored&&`${r.decks_restored} Decks`,r.watchlist_entries_restored&&`${r.watchlist_entries_restored} Watchlist-Einträge`,r.deals_restored&&`${r.deals_restored} Vorgänge`,r.sheets_restored&&`${r.sheets_restored} Sheets`,r.decks_skipped&&`${r.decks_skipped} vorhandene Decks übersprungen`,r.sheets_skipped&&`${r.sheets_skipped} vorhandene Sheets übersprungen`].filter(Boolean);
-      closeOverlay('import-modal');toast(`${r.applied} Einträge wurden importiert${restored.length?` · ${restored.join(' · ')}`:''}.`,'Rückgängig',async()=>{await post(`/api/import/${r.operation_id}/undo`,{});toast('Import wurde rückgängig gemacht.')});state.boot=await api('/api/bootstrap');routeTo('dashboard')
+      closeOverlay('import-modal');toast(`${r.applied} Einträge wurden importiert${restored.length?` · ${restored.join(' · ')}`:''}.`,'Rückgängig',async()=>{await post(`/api/import/${r.operation_id}/undo`,{});toast('Import wurde rückgängig gemacht.');if(state.route==='dashboard')renderDashboard()});state.boot=await api('/api/bootstrap');routeTo('dashboard')
     }catch(error){
       toast(error.message);
     }finally{

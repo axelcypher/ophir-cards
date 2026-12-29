@@ -63,6 +63,34 @@ describe('app in the browser', { skip }, () => {
     noProblems();
   });
 
+  test('the dashboard catches up with a change without starting its reel again', async () => {
+    const copies = () => page.evaluate(`state.boot.games.find(game=>game.id==='vcard').copies`);
+    const before = await copies();
+    await page.evaluate(`post('/api/collection',{variant_id:${JSON.stringify(EMBER8)},delta:1})`);
+    await page.route('dashboard');
+    await page.evaluate(`(window.reelBefore=document.querySelector('#home-banner-track'),1)`);
+    await page.waitFor(`[...document.querySelectorAll('.dashboard-summary *')].some(node=>node.textContent.trim()===${JSON.stringify(String(before + 1))})`, { message: 'the new count to be shown' });
+    assert.ok(await page.evaluate(`window.reelBefore===document.querySelector('#home-banner-track')`));
+    await page.evaluate(`post('/api/collection',{variant_id:${JSON.stringify(EMBER8)},delta:-1})`);
+    await page.route('dashboard');
+    await page.waitFor(`state.boot.games.find(game=>game.id==='vcard').copies===${before}`);
+    noProblems();
+  });
+
+  test('a card that fails to load says so, but not over the card opened after it', async () => {
+    await page.evaluate(`(window.realFetch=fetch,window.fetch=(url,...rest)=>String(url?.url||url).endsWith('/api/cards/broken')?new Promise(resolve=>{window.failCard=()=>resolve(new Response('{"error":"Serverfehler"}',{status:500,headers:{'Content-Type':'application/json'}}))}):realFetch(url,...rest),1)`);
+    try {
+      await page.evaluate(`(openCard('broken','broken'),failCard(),1)`);
+      await page.waitFor(`document.querySelector('#card-dialog [data-load-retry]')`, { message: 'the error to be shown' });
+      await page.evaluate(`(document.querySelector('#card-dialog [data-load-close]').click(),1)`);
+      assert.ok(await page.evaluate(`document.querySelector('#card-modal').classList.contains('hidden')`));
+      await page.evaluate(`(openCard('broken','broken'),openCard('vcard-card-ember8',${JSON.stringify(EMBER8)}))`);
+      await page.evaluate(`(failCard(),new Promise(done=>setTimeout(done,50)))`);
+      assert.ok(await page.evaluate(`Boolean(document.querySelector('#card-dialog [data-tab]'))&&!document.querySelector('[data-load-retry]')`));
+    } finally { await page.evaluate(`(window.fetch=realFetch,closeOverlay('card-modal'),1)`); }
+    noProblems();
+  });
+
   test('the edit switch fits into the collapsed sidebar and still works there', async () => {
     // Regression: in the collapsed sidebar the whole panel was shown and spilled over the page.
     const measure = () => page.evaluate(`(()=>{const rail=document.querySelector('.sidebar').getBoundingClientRect(),panel=document.querySelector('#edit-panel').getBoundingClientRect();
@@ -197,8 +225,8 @@ describe('app in the browser', { skip }, () => {
       await page.evaluate(`document.querySelector('#card-dialog [data-tab="${tab}"]').click()`);
       assert.ok(await page.evaluate(`document.querySelector('#card-dialog .modal-content').innerText.trim().length>20`), tab);
     }
-    await page.evaluate(`(state.modalTab='market',renderCardModal(),1)`);
-    await page.evaluate(`(()=>{document.querySelector('#manual-price-input').value='4,50';document.querySelector('#manual-price-form').requestSubmit()})()`);
+    // In one step: the reload that follows an earlier test's change can put the loader in between.
+    await page.evaluate(`(()=>{state.modalTab='market';renderCardModal();document.querySelector('#manual-price-input').value='4,50';document.querySelector('#manual-price-form').requestSubmit()})()`);
     await page.waitFor(`state.modalVariant?.price===4.5&&document.querySelector('#manual-price-remove')`, { message: 'the manual price to be shown' });
     assert.equal(await page.evaluate(`api('/api/collection?game_id=vcard').then(data=>data.stats.value)`), 9);
     await page.evaluate(`document.querySelector('#manual-price-remove').click()`);
